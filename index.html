@@ -86,6 +86,7 @@
         <symbol id="i-expand" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
         <symbol id="i-shrink" viewBox="0 0 24 24"><path d="M8 3v3a2 2 0 0 1-2 2H3M21 8h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3M16 21v-3a2 2 0 0 1 2-2h3"/></symbol>
         <symbol id="i-gift" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"/></symbol>
+        <symbol id="i-camera" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></symbol>
     </svg>
 
     <!-- ============ SETUP / CONNECT ============ -->
@@ -503,7 +504,7 @@
             </div>
         </section>
 
-        <!-- AMPLOP RESEPSI -->
+        <!-- AMPLOP RESEPSI & KASIH KADO -->
         <section class="page hidden" id="page-envelopes" data-page="envelopes">
             <header class="hero hero-sm">
                 <span class="sparkle s1" aria-hidden="true">✦</span>
@@ -511,11 +512,14 @@
                 <div class="hero-top">
                     <div class="hero-brand">
                         <div>
-                            <div class="hero-greet" id="envModeTitle">💌 Amplop Resepsi</div>
+                            <div class="hero-greet" id="envModeTitle">💌 Buku Resepsi</div>
                             <div class="hero-date" id="envModeSub">Terpisah dari saldo &amp; transaksi keuangan</div>
                         </div>
                     </div>
                     <div class="hero-actions">
+                        <button class="hero-btn" id="envScanBtn" type="button" data-action="scan-book" aria-label="Scan Buku Lama" title="Scan Buku Lama (AI)">
+                            <svg class="ico"><use href="#i-camera"/></svg>
+                        </button>
                         <button class="hero-btn" id="envHideBtn" type="button" data-action="toggle-hide" aria-label="Sembunyikan nominal" title="Sembunyikan nominal">
                             <svg class="ico"><use href="#i-eye"/></svg>
                         </button>
@@ -527,10 +531,14 @@
                         </button>
                     </div>
                 </div>
-                <div class="hero-label">Total Semua Amplop</div>
+                <div class="env-tab-bar" role="tablist" aria-label="Kategori Resepsi">
+                    <button class="env-tab-btn active" type="button" data-env-tab="in">📥 Amplop Masuk</button>
+                    <button class="env-tab-btn" type="button" data-env-tab="out">🎁 Kasih Kado</button>
+                </div>
+                <div class="hero-label" id="envTotalLabel">Total Diterima</div>
                 <div class="hero-balance" id="envTotal">—</div>
                 <div class="env-hero-badges">
-                    <span class="env-pill-badge" id="envCountBadge">👥 0 pemberi</span>
+                    <span class="env-pill-badge" id="envCountBadge">👥 0 tamu · 0 sudah</span>
                     <span class="env-pill-badge" id="envSourceBadge">Tab AmplopResepsi</span>
                     <button class="env-pill-badge" type="button" data-env-export="csv" style="border:none">📊 CSV</button>
                 </div>
@@ -539,11 +547,29 @@
                 <div class="env-search-row">
                     <label class="search-wrap">
                         <svg class="ico"><use href="#i-search"/></svg>
-                        <input type="search" id="envSearch" class="search" placeholder="Cari nama tamu atau alamat..." aria-label="Cari amplop resepsi" />
+                        <input type="search" id="envSearch" class="search" placeholder="Cari nama tamu atau alamat..." aria-label="Cari catatan resepsi" />
                     </label>
-                    <button class="btn btn-primary" type="button" data-add="envelope"><svg class="ico"><use href="#i-plus"/></svg>Catat</button>
+                    <div class="env-sort-wrap">
+                        <button class="env-sort-icon-btn" id="envSortBtn" type="button" aria-label="Urutkan &amp; Filter Status" title="Urutkan &amp; Status">
+                            <svg class="ico"><use href="#i-swap"/></svg>
+                            <span class="env-sort-dot hidden" id="envSortDot" aria-hidden="true"></span>
+                        </button>
+                        <div class="env-sort-menu hidden" id="envSortMenu" role="menu">
+                            <div class="env-sort-head">Urut &amp; Golongkan</div>
+                            <button class="env-sort-item" type="button" data-env-sort="newest"><span class="chk"></span>Terbaru</button>
+                            <button class="env-sort-item" type="button" data-env-sort="address"><span class="chk"></span>Per Alamat</button>
+                            <button class="env-sort-item" type="button" data-env-sort="name"><span class="chk"></span>Nama (A–Z)</button>
+                            <button class="env-sort-item" type="button" data-env-sort="amount"><span class="chk"></span>Nominal Terbesar</button>
+                            <div class="env-sort-sep"></div>
+                            <div class="env-sort-head">Status</div>
+                            <button class="env-sort-item" type="button" data-env-reply="all"><span class="chk"></span>Semua</button>
+                            <button class="env-sort-item" type="button" data-env-reply="replied"><span class="chk"></span><i class="sdot sdot-green"></i>Sudah</button>
+                            <button class="env-sort-item" type="button" data-env-reply="unreplied"><span class="chk"></span><i class="sdot sdot-pending" id="envPendingDot"></i>Belum</button>
+                        </div>
+                    </div>
+                    <button class="btn btn-primary env-add-inline" type="button" data-action="add-reception-entry"><svg class="ico"><use href="#i-plus"/></svg></button>
                 </div>
-                <div class="hint hidden" id="envSearchMeta" style="margin-bottom:10px"></div>
+                <div class="hint hidden" id="envSearchMeta" style="margin-bottom:6px"></div>
                 <div id="envList" class="env-list"></div>
             </div>
         </section>
@@ -553,7 +579,13 @@
             <header class="hero hero-sm">
                 <span class="sparkle s1" aria-hidden="true">✦</span>
                 <span class="sparkle s2" aria-hidden="true">✦</span>
-                <div class="hero-title-row"><h1>⚙️ Pengaturan</h1></div>
+                <div class="hero-title-row">
+                    <h1>⚙️ Pengaturan</h1>
+                    <div class="mode-pill" id="settingsModePill" role="group" aria-label="Pilih mode pengaturan">
+                        <button class="mode-pill-btn active" type="button" data-mode-pill="finance">Keuangan</button>
+                        <button class="mode-pill-btn" type="button" data-mode-pill="reception">Resepsi</button>
+                    </div>
+                </div>
                 <p class="hero-sub" id="settingsSub">Atur tampilan &amp; koneksi web.</p>
             </header>
             <div class="page-body settings" id="settingsBody"></div>

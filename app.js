@@ -11,7 +11,7 @@
  */
 "use strict";
 
-const APP_VERSION = "3.2.0";
+const APP_VERSION = "3.3.0";
 
 const LS_KEY = "ck_dashboard_config_v1";
 const LS_HIDE = "ck_dashboard_hide";
@@ -23,6 +23,7 @@ const LS_INSTALL_DISMISS = "ck_dashboard_install_dismissed";
 const LS_STATS_PREFS = "ck_dashboard_stats_prefs_v1";
 const LS_RECEPTION_MODE = "ck_dashboard_reception_mode";
 const LS_ENVELOPE_CFG = "ck_dashboard_envelope_cfg";
+const LS_GEMINI_KEY = "ck_dashboard_gemini_key";
 
 function loadEnvelopeCfg() {
   try {
@@ -30,6 +31,10 @@ function loadEnvelopeCfg() {
     if (raw && raw.url && raw.secret) return { url: String(raw.url).trim(), secret: String(raw.secret).trim() };
   } catch (e) { /* abaikan */ }
   return null;
+}
+
+function loadGeminiKey() {
+  try { return String(localStorage.getItem(LS_GEMINI_KEY) || "").trim(); } catch (e) { return ""; }
 }
 
 const DEFAULT_STATS_SECTIONS = [
@@ -138,6 +143,10 @@ const state = {
   debts: [],
   debtPayments: [],
   envelopes: [],
+  gifts: [],
+  envTab: "in",
+  envSort: "newest",
+  envReplyFilter: "all",
   envSearch: "",
   debtTab: "HUTANG",
   debtFilter: "ALL",
@@ -153,6 +162,7 @@ const state = {
   statsPrefs: loadStatsPrefs(),
   receptionMode: localStorage.getItem(LS_RECEPTION_MODE) === "1",
   envCfg: loadEnvelopeCfg(),
+  geminiKey: loadGeminiKey(),
   home: { tipe: null, akun: null, q: "" },
   hist: { tipe: null, akun: null, q: "" },
   hide: localStorage.getItem(LS_HIDE) === "1",
@@ -402,7 +412,11 @@ const api = {
   debtPaymentUpsert: (p) => callApi("debtPaymentUpsert", { payment: p }),
   debtPaymentDelete: (id) => callApi("debtPaymentDelete", { id }),
   envelopeUpsert: (e) => callApiAt(envelopeEndpoint(), "envelopeUpsert", { envelope: e }),
+  envelopeBatchUpsert: (envelopes) => callApiAt(envelopeEndpoint(), "envelopeBatchUpsert", { envelopes }),
   envelopeDelete: (id) => callApiAt(envelopeEndpoint(), "envelopeDelete", { id }),
+  giftUpsert: (g) => callApiAt(envelopeEndpoint(), "giftUpsert", { gift: g }),
+  giftBatchUpsert: (gifts) => callApiAt(envelopeEndpoint(), "giftBatchUpsert", { gifts }),
+  giftDelete: (id) => callApiAt(envelopeEndpoint(), "giftDelete", { id }),
 };
 
 // ---------------- Data ----------------
@@ -410,19 +424,27 @@ async function loadDashboardData() {
   const ep = envelopeEndpoint();
   const usesCustomEnv = !!(ep.url && (ep.url !== state.url || ep.secret !== state.secret));
   const fetchEnv = () => safe(() => callApiAt(ep, "envelopeList").then((r) => r.envelopes || []), []);
+  const fetchGifts = () => safe(() => callApiAt(ep, "giftList").then((r) => r.gifts || []), []);
 
   const combined = state.url ? await safe(() => callApi("dashboardData"), null) : null;
   if (combined) {
-    if (usesCustomEnv) combined.envelopes = await fetchEnv();
-    else if (!Array.isArray(combined.envelopes)) combined.envelopes = await fetchEnv();
+    if (usesCustomEnv) {
+      const [envelopes, gifts] = await Promise.all([fetchEnv(), fetchGifts()]);
+      combined.envelopes = envelopes;
+      combined.gifts = gifts;
+    } else {
+      if (!Array.isArray(combined.envelopes)) combined.envelopes = await fetchEnv();
+      if (!Array.isArray(combined.gifts)) combined.gifts = await fetchGifts();
+    }
     return combined;
   }
 
   if (!state.url) {
-    return { transactions: [], budgets: [], goals: [], recurring: [], debts: [], debtPayments: [], envelopes: await fetchEnv() };
+    const [envelopes, gifts] = await Promise.all([fetchEnv(), fetchGifts()]);
+    return { transactions: [], budgets: [], goals: [], recurring: [], debts: [], debtPayments: [], envelopes, gifts };
   }
 
-  const [tx, budgets, goals, recurring, debts, debtPayments, envelopes] = await Promise.all([
+  const [tx, budgets, goals, recurring, debts, debtPayments, envelopes, gifts] = await Promise.all([
     callApi("list"),
     safe(() => callApi("budgetList").then((r) => r.budgets || []), []),
     safe(() => callApi("goalList").then((r) => r.goals || []), []),
@@ -430,8 +452,9 @@ async function loadDashboardData() {
     safe(() => callApi("debtList").then((r) => r.debts || []), []),
     safe(() => callApi("debtPaymentList").then((r) => r.payments || []), []),
     fetchEnv(),
+    fetchGifts(),
   ]);
-  return { transactions: tx.transactions || [], budgets, goals, recurring, debts, debtPayments, envelopes };
+  return { transactions: tx.transactions || [], budgets, goals, recurring, debts, debtPayments, envelopes, gifts };
 }
 
 async function safe(fn, fallback) {
@@ -496,6 +519,28 @@ function normalizeEnvelope(e) {
     tanggal: String(e.tanggal || todayIso()),
     jam: String(e.jam || ""),
     catatan: String(e.catatan || "").trim(),
+    replied: e.replied === true || String(e.replied || "").toLowerCase() === "ya" || String(e.replied || "").toLowerCase() === "true",
+    repliedAt: String(e.repliedAt || "").trim(),
+    linkedGiftId: String(e.linkedGiftId || "").trim(),
+  };
+}
+
+function normalizeGift(g) {
+  const gt = String(g.giftType || "UANG").toUpperCase();
+  const giftType = gt === "KADO" || gt === "KEDUANYA" ? gt : "UANG";
+  return {
+    id: String(g.id ?? "").trim(),
+    recipientName: String(g.recipientName || "").trim(),
+    address: String(g.address || "").trim(),
+    eventName: String(g.eventName || "Pernikahan").trim() || "Pernikahan",
+    giftType,
+    amount: Number(g.amount) || 0,
+    giftDetail: String(g.giftDetail || "").trim(),
+    tanggal: String(g.tanggal || todayIso()),
+    jam: String(g.jam || ""),
+    catatan: String(g.catatan || "").trim(),
+    isReply: g.isReply === true || String(g.isReply || "").toLowerCase() === "balas" || String(g.isReply || "").toLowerCase() === "true",
+    linkedEnvelopeId: String(g.linkedEnvelopeId || "").trim(),
   };
 }
 
@@ -507,6 +552,7 @@ function applyData(data) {
   state.debts = (data.debts || []).filter((d) => d && d.id).map(normalizeDebt);
   state.debtPayments = (data.debtPayments || []).filter((p) => p && p.id && p.debtId).map(normalizeDebtPayment);
   state.envelopes = (data.envelopes || []).filter((x) => x && x.id && x.personName).map(normalizeEnvelope);
+  state.gifts = (data.gifts || []).filter((x) => x && x.id && x.recipientName).map(normalizeGift);
 }
 
 function saveCache() {
@@ -514,7 +560,7 @@ function saveCache() {
     localStorage.setItem(LS_CACHE, JSON.stringify({
       v: 2, at: Date.now(), url: state.url, envUrl: state.envCfg ? state.envCfg.url : "",
       transactions: state.transactions, budgets: state.budgets, goals: state.goals, recurring: state.recurring,
-      debts: state.debts, debtPayments: state.debtPayments, envelopes: state.envelopes,
+      debts: state.debts, debtPayments: state.debtPayments, envelopes: state.envelopes, gifts: state.gifts,
     }));
   } catch (e) { /* kuota penuh → abaikan, data tetap ada di memori */ }
 }
@@ -2280,12 +2326,12 @@ function renderRecurring() {
   }).join("");
 }
 
-// ---------------- Amplop Resepsi (terpisah dari pencatat keuangan) ----------------
+// ---------------- Amplop Resepsi, Kasih Kado & Mode Resepsi ----------------
 function applyReceptionModeUi() {
   const on = !!state.receptionMode;
   document.body.dataset.reception = on ? "1" : "0";
   const sideAddLabel = document.getElementById("sideAddLabel");
-  if (sideAddLabel) sideAddLabel.textContent = on ? "Catat Amplop" : "Catat Transaksi";
+  if (sideAddLabel) sideAddLabel.textContent = on ? "Catat Resepsi" : "Catat Transaksi";
   document.querySelectorAll(".side-link").forEach((b) => {
     const t = b.dataset.tab;
     const hide = on && (t === "home" || t === "history" || t === "stats" || t === "money");
@@ -2302,8 +2348,67 @@ function applyReceptionModeUi() {
     if (t === "envelopes") b.classList.toggle("hidden", !on);
     else if (t === "home" || t === "stats" || t === "money") b.classList.toggle("hidden", on);
   });
+  document.querySelectorAll("[data-mode-pill]").forEach((b) => {
+    const active = (b.dataset.modePill === "reception") === on;
+    b.classList.toggle("active", active);
+  });
+  const settingsSub = document.getElementById("settingsSub");
+  if (settingsSub) settingsSub.textContent = on ? "Mode Resepsi aktif — Pengaturan khusus Resepsi saja." : "Atur tampilan & koneksi web.";
   const fab = document.getElementById("fabAdd");
-  if (fab) fab.setAttribute("aria-label", on ? "Catat amplop" : "Tambah transaksi");
+  if (fab) fab.setAttribute("aria-label", on ? "Catat resepsi" : "Tambah transaksi");
+}
+
+function fmtCompactDate(iso) {
+  const p = parseIso(iso);
+  if (!p) return iso || "";
+  const shortMonths = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+  return `${pad2(p.d)} ${shortMonths[p.m - 1] || p.m} ${String(p.y).slice(-2)}`;
+}
+
+function sortAndGroupReception(list, sort, nameOf, addrOf, dateOf, amtOf) {
+  if (!list.length) return [];
+  if (sort === "newest") {
+    return [{ header: null, items: list.slice().sort((a, b) => dateOf(b).localeCompare(dateOf(a))) }];
+  }
+  if (sort === "amount") {
+    return [{ header: null, items: list.slice().sort((a, b) => amtOf(b) - amtOf(a)) }];
+  }
+  if (sort === "name") {
+    const sorted = list.slice().sort((a, b) => nameOf(a).localeCompare(nameOf(b), "id"));
+    const map = new Map();
+    sorted.forEach((x) => {
+      const ch = nameOf(x).trim().charAt(0).toUpperCase();
+      const key = /^[A-Z]$/.test(ch) ? ch : "#";
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(x);
+    });
+    return [...map.entries()].map(([header, items]) => ({
+      header,
+      count: items.length,
+      total: items.reduce((a, x) => a + amtOf(x), 0),
+      items,
+    }));
+  }
+  // Per Alamat
+  const map = new Map();
+  list.forEach((x) => {
+    const raw = (addrOf(x) || "").trim();
+    const key = raw ? raw.toLowerCase() : "__empty__";
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push(x);
+  });
+  return [...map.entries()]
+    .sort((a, b) => {
+      if (a[0] === "__empty__") return 1;
+      if (b[0] === "__empty__") return -1;
+      return a[0].localeCompare(b[0], "id");
+    })
+    .map(([k, items]) => ({
+      header: k === "__empty__" ? "📍 Tanpa Alamat" : "📍 " + addrOf(items[0]).trim(),
+      count: items.length,
+      total: items.reduce((a, x) => a + amtOf(x), 0),
+      items: items.slice().sort((a, b) => nameOf(a).localeCompare(nameOf(b), "id")),
+    }));
 }
 
 function renderMoneyEnvelopeSummary() {
@@ -2313,40 +2418,87 @@ function renderMoneyEnvelopeSummary() {
   el.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
       <div>
-        <div style="font-size:12px;color:var(--muted);font-weight:700">Total Semua Amplop</div>
+        <div style="font-size:12px;color:var(--muted);font-weight:700">Amplop Masuk · Kasih Kado</div>
         <div style="font-size:20px;font-weight:900;color:var(--income)">${esc(fmtRp(total))}</div>
       </div>
-      <span class="badge badge-ok">👥 ${state.envelopes.length} pemberi</span>
+      <span class="badge badge-ok">👥 ${state.envelopes.length} masuk · 🎁 ${state.gifts.length} kado</span>
     </div>`;
 }
 
 function renderEnvelopes() {
-  const total = state.envelopes.reduce((a, x) => a + x.amount, 0);
+  const isGiftTab = state.envTab === "out";
+  const allList = isGiftTab ? state.gifts : state.envelopes;
+  const total = allList.reduce((a, x) => a + x.amount, 0);
+  const repliedCount = allList.filter((x) => (isGiftTab ? x.isReply : x.replied)).length;
   const custom = !!(state.envCfg && state.envCfg.url && state.envCfg.secret);
+
   const titleEl = document.getElementById("envModeTitle");
-  if (titleEl) titleEl.textContent = state.receptionMode ? "💌 Mode Resepsi" : "💌 Amplop Resepsi";
+  if (titleEl) titleEl.textContent = state.receptionMode ? "💌 Buku Resepsi" : "💌 Amplop & Kado";
+  const totalLabelEl = document.getElementById("envTotalLabel");
+  if (totalLabelEl) totalLabelEl.textContent = isGiftTab ? "Total Diberikan" : "Total Diterima";
   const totalEl = document.getElementById("envTotal");
   if (totalEl) totalEl.textContent = fmtRp(total);
   const countEl = document.getElementById("envCountBadge");
-  if (countEl) countEl.textContent = `👥 ${state.envelopes.length} pemberi`;
+  if (countEl) countEl.textContent = isGiftTab ? `🎁 ${allList.length} acara · ${repliedCount} balas` : `👥 ${allList.length} tamu · ${repliedCount} sudah`;
   const srcEl = document.getElementById("envSourceBadge");
-  if (srcEl) srcEl.textContent = custom ? "Sheet Khusus Resepsi" : "Tab AmplopResepsi";
+  if (srcEl) srcEl.textContent = custom ? "Sheet Khusus Resepsi" : (isGiftTab ? "Tab KadoDiberikan" : "Tab AmplopResepsi");
+
+  document.querySelectorAll("[data-env-tab]").forEach((b) => b.classList.toggle("active", b.dataset.envTab === state.envTab));
+  const searchEl = document.getElementById("envSearch");
+  if (searchEl) searchEl.placeholder = isGiftTab ? "Cari nama manten / alamat..." : "Cari nama tamu / alamat...";
+
+  const pendingDot = document.getElementById("envPendingDot");
+  if (pendingDot) {
+    pendingDot.className = "sdot " + (isGiftTab ? "sdot-amber" : "sdot-purple");
+  }
+  const sortBtn = document.getElementById("envSortBtn");
+  const sortDot = document.getElementById("envSortDot");
+  const hasActiveOpt = state.envSort !== "newest" || state.envReplyFilter !== "all";
+  if (sortBtn) sortBtn.classList.toggle("filtered", hasActiveOpt);
+  if (sortDot) {
+    sortDot.classList.toggle("hidden", state.envReplyFilter === "all");
+    sortDot.style.background = state.envReplyFilter === "replied" ? "#10B981" : (isGiftTab ? "#F59E0B" : "#C026D3");
+  }
+  document.querySelectorAll("[data-env-sort]").forEach((b) => {
+    const active = b.dataset.envSort === state.envSort;
+    b.classList.toggle("active", active);
+    const chk = b.querySelector(".chk");
+    if (chk) chk.textContent = active ? "✓" : "";
+  });
+  document.querySelectorAll("[data-env-reply]").forEach((b) => {
+    const active = b.dataset.envReply === state.envReplyFilter;
+    b.classList.toggle("active", active);
+    const chk = b.querySelector(".chk");
+    if (chk) chk.textContent = active ? "✓" : "";
+  });
 
   const hideBtn = document.getElementById("envHideBtn");
   if (hideBtn) hideBtn.innerHTML = `<svg class="ico"><use href="#${state.hide ? "i-eye-off" : "i-eye"}"/></svg>`;
 
   const q = (state.envSearch || "").trim().toLowerCase();
-  const sorted = state.envelopes.slice().sort((a, b) => (b.tanggal + (b.jam || "")).localeCompare(a.tanggal + (a.jam || "")));
-  const filtered = q
-    ? sorted.filter((e) => [e.personName, e.address, e.catatan].join(" ").toLowerCase().includes(q))
-    : sorted;
+  const filtered = allList.filter((item) => {
+    const hay = isGiftTab
+      ? [item.recipientName, item.address, item.eventName, item.giftDetail, item.catatan].join(" ").toLowerCase()
+      : [item.personName, item.address, item.catatan].join(" ").toLowerCase();
+    if (q && !hay.includes(q)) return false;
+    const rep = isGiftTab ? item.isReply : item.replied;
+    if (state.envReplyFilter === "replied" && !rep) return false;
+    if (state.envReplyFilter === "unreplied" && rep) return false;
+    return true;
+  });
 
   const metaEl = document.getElementById("envSearchMeta");
   if (metaEl) {
-    if (q) {
+    if (q || state.envReplyFilter !== "all" || state.envSort !== "newest") {
       const fSum = filtered.reduce((a, x) => a + x.amount, 0);
+      const tags = [
+        `${filtered.length} data`,
+        state.envReplyFilter === "replied" ? "Sudah" : (state.envReplyFilter === "unreplied" ? "Belum" : null),
+        state.envSort === "address" ? "Per Alamat" : state.envSort === "name" ? "Nama A–Z" : state.envSort === "amount" ? "Nominal" : null,
+        fmtRp(fSum),
+      ].filter(Boolean);
       metaEl.classList.remove("hidden");
-      metaEl.textContent = `Ditemukan ${filtered.length} hasil • Total ${fmtRp(fSum)}`;
+      metaEl.textContent = tags.join(" · ");
     } else {
       metaEl.classList.add("hidden");
     }
@@ -2355,42 +2507,104 @@ function renderEnvelopes() {
   const listEl = document.getElementById("envList");
   if (!listEl) return;
   if (filtered.length === 0) {
+    const noFilter = !q && state.envReplyFilter === "all";
     listEl.innerHTML = emptyState(
-      q ? "🔍" : "💌",
-      q ? "Nama atau alamat tidak ditemukan." : "Belum ada catatan amplop resepsi.",
-      !q ? `<br><button class="btn btn-primary btn-sm" type="button" data-add="envelope">Catat Amplop Pertama</button>` : ""
+      noFilter ? (isGiftTab ? "🎁" : "💌") : "🔍",
+      noFilter ? (isGiftTab ? "Belum ada catatan kado / kondangan." : "Belum ada catatan amplop resepsi.") : "Tidak ada catatan yang cocok.",
+      noFilter
+        ? `<div style="display:flex;gap:8px;justify-content:center;margin-top:10px;flex-wrap:wrap">
+             <button class="btn btn-soft btn-sm" type="button" data-action="scan-book">📷 Scan Buku</button>
+             <button class="btn btn-primary btn-sm" type="button" data-action="add-reception-entry">+ Catat Baru</button>
+           </div>`
+        : `<br><button class="btn btn-soft btn-sm" type="button" data-action="clear-env-filter">Reset Pencarian &amp; Filter</button>`
     );
     return;
   }
 
-  listEl.innerHTML = filtered.map((e) => {
-    const initial = (e.personName || "✉").trim().charAt(0).toUpperCase() || "✉";
-    return `
-      <button type="button" class="env-card" data-env-id="${esc(e.id)}">
-        <span class="env-avatar" aria-hidden="true">${esc(initial)}</span>
-        <span class="env-meta">
-          <b>${esc(e.personName)}</b>
-          ${e.address ? `<small>📍 ${esc(e.address)}</small>` : ""}
-          <small>${esc(dateLabel(e.tanggal, true))}${e.jam ? " · " + esc(e.jam.slice(0, 5)) : ""}${e.catatan ? " · " + esc(e.catatan) : ""}</small>
-        </span>
-        <span class="env-amt">${esc(fmtRp(e.amount))}</span>
-      </button>`;
+  const groups = isGiftTab
+    ? sortAndGroupReception(filtered, state.envSort, (g) => g.recipientName, (g) => g.address, (g) => g.tanggal + (g.jam || ""), (g) => g.amount)
+    : sortAndGroupReception(filtered, state.envSort, (e) => e.personName, (e) => e.address, (e) => e.tanggal + (e.jam || ""), (e) => e.amount);
+
+  listEl.innerHTML = groups.map((gr) => {
+    const hdrHtml = gr.header
+      ? `<div class="env-group-hdr"><b>${esc(gr.header)}</b><span>${gr.count} · ${esc(fmtRp(gr.total))}</span></div>`
+      : "";
+    const rowsHtml = gr.items.map((item) => {
+      if (isGiftTab) {
+        const cls = item.isReply ? "is-green" : "is-amber";
+        const amt = item.amount > 0 ? fmtRp(item.amount) : (item.giftDetail || "Kado");
+        const addrLine = [item.address, item.amount > 0 && item.giftDetail ? item.giftDetail : "", !item.address ? item.eventName : ""]
+          .filter(Boolean).join(" · ") || item.eventName || "-";
+        return `
+          <button type="button" class="env-row ${cls}" data-gift-id="${esc(item.id)}">
+            <span class="env-row-bar" aria-hidden="true"></span>
+            <span class="env-row-body">
+              <span class="env-row-top">
+                <span class="env-row-name">${esc(item.recipientName)}${item.isReply ? " ✓" : ""}</span>
+                <span class="env-row-amt">${esc(amt)}</span>
+              </span>
+              <span class="env-row-sub">
+                <span class="env-row-addr">${esc(addrLine)}</span>
+                <span class="env-row-date">${esc(fmtCompactDate(item.tanggal))}</span>
+              </span>
+            </span>
+          </button>`;
+      }
+      const cls = item.replied ? "is-green" : "";
+      const addrLine = item.address || item.catatan || "-";
+      return `
+        <button type="button" class="env-row ${cls}" data-env-id="${esc(item.id)}">
+          <span class="env-row-bar" aria-hidden="true"></span>
+          <span class="env-row-body">
+            <span class="env-row-top">
+              <span class="env-row-name">${esc(item.personName)}${item.replied ? " ✓" : ""}</span>
+              <span class="env-row-amt">${esc(fmtRp(item.amount))}</span>
+            </span>
+            <span class="env-row-sub">
+              <span class="env-row-addr">${esc(addrLine)}</span>
+              <span class="env-row-date">${esc(fmtCompactDate(item.tanggal))}</span>
+            </span>
+          </span>
+        </button>`;
+    }).join("");
+    return hdrHtml + rowsHtml;
   }).join("");
+}
+
+async function toggleEnvelopeReplyStatus(item) {
+  ensureOnline();
+  const next = !item.replied;
+  const payload = {
+    ...item,
+    replied: next,
+    repliedAt: next ? (item.repliedAt || todayIso()) : "",
+    linkedGiftId: next ? item.linkedGiftId : "",
+  };
+  await api.envelopeUpsert(payload);
+  upsertById(state.envelopes, normalizeEnvelope(payload));
+  commitLocal();
+  toast(next ? "Ditandai sudah dibalas ✓" : "Status kembali belum dibalas");
 }
 
 function openEnvelopeDetail(item) {
   if (!item) return;
   const rows = [
+    ["Status Balas", item.replied ? `<span class="badge badge-ok">✓ Sudah Dibalas</span>` : `<span>Belum Dibalas</span>`],
     ["Nama", esc(item.personName)],
     ["Alamat", esc(item.address || "-")],
     ["Waktu Catat", esc(dateLabel(item.tanggal, true) + (item.jam ? " · " + item.jam.slice(0, 5) : ""))],
+    item.replied && item.repliedAt ? ["Tgl Dibalas", esc(dateLabel(item.repliedAt, true))] : null,
     item.catatan ? ["Catatan", esc(item.catatan)] : null,
   ].filter(Boolean);
   const html = `
     <div class="tx-detail-hero">
-      <div class="tx-detail-ico" style="--c:#059669;--cbg:#D1FAE5" aria-hidden="true">💌</div>
-      <div class="tx-detail-amt amt-in">${esc(fmtRp(item.amount))}</div>
+      <div class="tx-detail-ico" style="--c:${item.replied ? "#10B981" : "#C026D3"};--cbg:${item.replied ? "#D1FAE5" : "#FAE8FF"}" aria-hidden="true">💌</div>
+      <div class="tx-detail-amt" style="color:${item.replied ? "#10B981" : "inherit"}">${esc(fmtRp(item.amount))}</div>
       <div class="tx-detail-title">${esc(item.personName)}</div>
+    </div>
+    <div class="form-actions" style="margin-bottom:10px">
+      <button type="button" class="btn btn-soft" id="envDetToggleReply">${item.replied ? "Tandai Belum" : "✓ Tandai Sudah"}</button>
+      ${!item.replied ? `<button type="button" class="btn btn-primary" id="envDetReplyGift">🎁 Catat Balasan</button>` : ""}
     </div>
     <div class="tx-detail-list">
       ${rows.map(([k, v]) => `<div class="tx-detail-row"><span>${k}</span><b>${v}</b></div>`).join("")}
@@ -2400,8 +2614,32 @@ function openEnvelopeDetail(item) {
       <button type="button" class="btn btn-ghost" data-sheet-close>Tutup</button>
       <button type="button" class="btn btn-primary" id="envDetEdit"><svg class="ico"><use href="#i-edit"/></svg>Edit</button>
     </div>`;
-  openSheet("Detail Amplop Resepsi 💌", html, (body) => {
+  openSheet("Detail Amplop Masuk 💌", html, (body) => {
     body.querySelector("#envDetEdit").addEventListener("click", () => openEnvelopeForm(item));
+    body.querySelector("#envDetToggleReply").addEventListener("click", async () => {
+      try {
+        await withBusy(body.querySelector("#envDetToggleReply"), "...", () => toggleEnvelopeReplyStatus(item));
+        closeSheet();
+      } catch (err) { toast(err.message, "error"); }
+    });
+    const rgBtn = body.querySelector("#envDetReplyGift");
+    if (rgBtn) {
+      rgBtn.addEventListener("click", () => {
+        state.envTab = "out";
+        openGiftForm({
+          recipientName: item.personName,
+          address: item.address,
+          eventName: "Pernikahan",
+          giftType: "UANG",
+          amount: item.amount,
+          giftDetail: "",
+          tanggal: todayIso(),
+          catatan: `Balas amplop tgl ${item.tanggal}`,
+          isReply: true,
+          linkedEnvelopeId: item.id,
+        }, true);
+      });
+    }
     body.querySelector("#envDetDel").addEventListener("click", async () => {
       const ok = await askConfirm(`Hapus catatan amplop "${item.personName}" (${fmtRpRaw(item.amount)})?`);
       if (!ok) return;
@@ -2423,6 +2661,7 @@ function openEnvelopeForm(item = null) {
   const isEdit = !!item;
   const html = `
     <form class="form" id="envForm" novalidate>
+      ${!isEdit ? `<button type="button" class="btn btn-soft btn-block" id="eScanBookBtn" style="margin-bottom:8px">📷 Scan Banyak Baris dari Buku Lama (AI)</button>` : ""}
       <label class="field"><span class="field-label">Nama Pemberi / Tamu</span>
         <input id="eName" maxlength="100" placeholder="mis. Bpk. Ahmad &amp; Ibu Sari" value="${esc(item ? item.personName : "")}" required autofocus /></label>
       <label class="field"><span class="field-label">Alamat / Daerah</span>
@@ -2432,6 +2671,13 @@ function openEnvelopeForm(item = null) {
         <label class="field"><span class="field-label">Tanggal</span><input type="date" id="eDate" value="${esc(item ? item.tanggal : todayIso())}" required /></label>
         <label class="field"><span class="field-label">Catatan (opsional)</span><input id="eNote" maxlength="140" placeholder="mis. Teman kantor" value="${esc(item ? item.catatan : "")}" /></label>
       </div>
+      <div class="switch-row" style="margin-top:4px">
+        <div class="switch-text">
+          <div class="switch-title">Sudah Pernah Dibalas ✓</div>
+          <div class="switch-sub">Beri warna hijau jika sudah kita balas.</div>
+        </div>
+        <label class="switch"><input type="checkbox" id="eReplied" ${item && item.replied ? "checked" : ""} /><span class="track"></span></label>
+      </div>
       <div class="form-error" role="alert"></div>
       ${!isEdit ? `<button type="button" class="btn btn-soft btn-block" id="eSaveAnother" style="margin-bottom:8px">Simpan &amp; Tambah Lagi ✨</button>` : ""}
       <div class="form-actions">
@@ -2440,10 +2686,12 @@ function openEnvelopeForm(item = null) {
       </div>
     </form>`;
 
-  openSheet(isEdit ? "Edit Amplop Resepsi 💌" : "Catat Amplop Resepsi 💌", html, (body) => {
+  openSheet(isEdit ? "Edit Amplop Masuk 💌" : "Catat Amplop Masuk 💌", html, (body) => {
     const form = body.querySelector("#envForm");
     const amtEl = body.querySelector("#eAmount");
     setupAmountInput(amtEl);
+    const scanBtn = body.querySelector("#eScanBookBtn");
+    if (scanBtn) scanBtn.addEventListener("click", () => openScanBookModal("in"));
 
     const doSave = async (keepAdding) => {
       setFormError(form, "");
@@ -2452,6 +2700,7 @@ function openEnvelopeForm(item = null) {
       const amount = parseAmount(amtEl);
       const tanggal = body.querySelector("#eDate").value || todayIso();
       const catatan = body.querySelector("#eNote").value.trim();
+      const replied = body.querySelector("#eReplied").checked;
       if (!personName) return setFormError(form, "Nama pemberi wajib diisi.");
       if (amount <= 0) return setFormError(form, "Nominal harus lebih dari 0.");
 
@@ -2463,6 +2712,9 @@ function openEnvelopeForm(item = null) {
         tanggal,
         jam: item ? (item.jam || nowHms()) : nowHms(),
         catatan,
+        replied,
+        repliedAt: replied ? (item && item.repliedAt ? item.repliedAt : todayIso()) : "",
+        linkedGiftId: replied && item ? (item.linkedGiftId || "") : "",
       };
       const btn = keepAdding ? body.querySelector("#eSaveAnother") : body.querySelector("#eSave");
       try {
@@ -2478,6 +2730,7 @@ function openEnvelopeForm(item = null) {
           body.querySelector("#eAddr").value = "";
           amtEl.value = "";
           body.querySelector("#eNote").value = "";
+          body.querySelector("#eReplied").checked = false;
           body.querySelector("#eName").focus();
         } else {
           closeSheet();
@@ -2508,27 +2761,429 @@ function openEnvelopeForm(item = null) {
   });
 }
 
+function openGiftDetail(item) {
+  if (!item) return;
+  const amtText = item.amount > 0 ? fmtRp(item.amount) : (item.giftDetail || "Kado");
+  const rows = [
+    ["Status", item.isReply ? `<span class="badge badge-ok">✓ Sudah (Membalas Amplop Dulu)</span>` : `<span>🎁 Pemberian Baru</span>`],
+    ["Manten / Teman", esc(item.recipientName)],
+    ["Acara & Bentuk", esc(`${item.eventName} · ${item.giftType === "KADO" ? "Kado Barang" : item.giftType === "KEDUANYA" ? "Uang + Kado" : "Amplop Uang"}`)],
+    item.giftDetail ? ["Detail Kado", esc(item.giftDetail)] : null,
+    ["Alamat", esc(item.address || "-")],
+    ["Tanggal", esc(dateLabel(item.tanggal, true))],
+    item.catatan ? ["Catatan", esc(item.catatan)] : null,
+  ].filter(Boolean);
+  const html = `
+    <div class="tx-detail-hero">
+      <div class="tx-detail-ico" style="--c:${item.isReply ? "#10B981" : "#F59E0B"};--cbg:${item.isReply ? "#D1FAE5" : "#FEF3C7"}" aria-hidden="true">🎁</div>
+      <div class="tx-detail-amt" style="color:${item.isReply ? "#10B981" : "#F59E0B"}">${esc(amtText)}</div>
+      <div class="tx-detail-title">${esc(item.recipientName)}</div>
+    </div>
+    <div class="tx-detail-list">
+      ${rows.map(([k, v]) => `<div class="tx-detail-row"><span>${k}</span><b>${v}</b></div>`).join("")}
+    </div>
+    <div class="form-actions">
+      <button type="button" class="btn btn-danger-soft" id="gDetDel"><svg class="ico"><use href="#i-trash"/></svg>Hapus</button>
+      <button type="button" class="btn btn-ghost" data-sheet-close>Tutup</button>
+      <button type="button" class="btn btn-primary" id="gDetEdit"><svg class="ico"><use href="#i-edit"/></svg>Edit</button>
+    </div>`;
+  openSheet("Detail Kasih Kado 🎁", html, (body) => {
+    body.querySelector("#gDetEdit").addEventListener("click", () => openGiftForm(item, false));
+    body.querySelector("#gDetDel").addEventListener("click", async () => {
+      const ok = await askConfirm(`Hapus catatan kado untuk "${item.recipientName}"?`);
+      if (!ok) return;
+      try {
+        await withBusy(body.querySelector("#gDetDel"), "...", async () => {
+          ensureOnline();
+          await api.giftDelete(item.id);
+        });
+        removeById(state.gifts, item.id);
+        closeSheet();
+        toast("Catatan kado dihapus 🗑️");
+        commitLocal();
+      } catch (err) { toast(err.message, "error"); }
+    });
+  });
+}
+
+function findMatchingEnvelopes(name) {
+  const clean = (name || "").trim().toLowerCase();
+  if (clean.length < 2) return [];
+  return state.envelopes.filter((e) => {
+    const en = e.personName.toLowerCase();
+    return !e.replied && (en.includes(clean) || clean.includes(en));
+  }).slice(0, 3);
+}
+
+function openGiftForm(item = null, isNewPrefill = false) {
+  const isEdit = !!item && !isNewPrefill;
+  const gtInit = item ? (item.giftType || "UANG") : "UANG";
+  let linkedEnvelopeId = item ? (item.linkedEnvelopeId || "") : "";
+  const html = `
+    <form class="form" id="giftForm" novalidate>
+      ${!isEdit ? `<button type="button" class="btn btn-soft btn-block" id="gScanBookBtn" style="margin-bottom:8px">📷 Scan Banyak Baris dari Buku Lama (AI)</button>` : ""}
+      <label class="field"><span class="field-label">Nama Manten / Teman</span>
+        <input id="gName" maxlength="100" placeholder="mis. Pernikahan Budi &amp; Ani" value="${esc(item ? item.recipientName : "")}" required autofocus /></label>
+      <div id="gMatches"></div>
+      <label class="field"><span class="field-label">Alamat / Lokasi</span>
+        <input id="gAddr" maxlength="140" placeholder="mis. Pasuruan / Malang" value="${esc(item ? item.address : "")}" /></label>
+      <div class="row-2">
+        <label class="field"><span class="field-label">Bentuk</span>
+          <select id="gType">
+            <option value="UANG" ${gtInit === "UANG" ? "selected" : ""}>Amplop Uang</option>
+            <option value="KADO" ${gtInit === "KADO" ? "selected" : ""}>Kado Barang</option>
+            <option value="KEDUANYA" ${gtInit === "KEDUANYA" ? "selected" : ""}>Uang + Kado</option>
+          </select>
+        </label>
+        <label class="field"><span class="field-label">Acara</span>
+          <input id="gEvent" maxlength="60" placeholder="Pernikahan / Khitanan" value="${esc(item ? item.eventName : "Pernikahan")}" /></label>
+      </div>
+      ${amountFieldHtml("gAmount", item ? item.amount : 0, "Nominal Uang (Rp)")}
+      <label class="field"><span class="field-label">Detail Kado / Barang (jika ada)</span>
+        <input id="gDetail" maxlength="140" placeholder="mis. Set piring / blender" value="${esc(item ? item.giftDetail : "")}" /></label>
+      <div class="row-2">
+        <label class="field"><span class="field-label">Tanggal</span><input type="date" id="gDate" value="${esc(item ? (item.tanggal || todayIso()) : todayIso())}" required /></label>
+        <label class="field"><span class="field-label">Catatan (opsional)</span><input id="gNote" maxlength="140" placeholder="mis. Teman kerja" value="${esc(item ? item.catatan : "")}" /></label>
+      </div>
+      <div class="switch-row" style="margin-top:4px">
+        <div class="switch-text">
+          <div class="switch-title">Membalas Amplop Dulu ✓</div>
+          <div class="switch-sub">Hijau = Sudah balas · Mati = Pemberian baru (Amber).</div>
+        </div>
+        <label class="switch"><input type="checkbox" id="gIsReply" ${item && item.isReply ? "checked" : ""} /><span class="track"></span></label>
+      </div>
+      <div class="form-error" role="alert"></div>
+      ${!isEdit ? `<button type="button" class="btn btn-soft btn-block" id="gSaveAnother" style="margin-bottom:8px">Simpan &amp; Tambah Lagi ✨</button>` : ""}
+      <div class="form-actions">
+        ${isEdit ? `<button type="button" class="btn btn-danger-soft" id="gDelete"><svg class="ico"><use href="#i-trash"/></svg>Hapus</button>` : ""}
+        <button type="submit" class="btn btn-primary" id="gSave">${isEdit ? "Simpan perubahan" : "Simpan 🎁"}</button>
+      </div>
+    </form>`;
+
+  openSheet(isEdit ? "Edit Catatan Kado 🎁" : "Catat Kasih Kado / Kondangan 🎁", html, (body) => {
+    const form = body.querySelector("#giftForm");
+    const amtEl = body.querySelector("#gAmount");
+    setupAmountInput(amtEl);
+    const nameEl = body.querySelector("#gName");
+    const matchesEl = body.querySelector("#gMatches");
+    const scanBtn = body.querySelector("#gScanBookBtn");
+    if (scanBtn) scanBtn.addEventListener("click", () => openScanBookModal("out"));
+
+    const renderMatches = () => {
+      if (linkedEnvelopeId) { matchesEl.innerHTML = ""; return; }
+      const list = findMatchingEnvelopes(nameEl.value);
+      matchesEl.innerHTML = list.map((m) => `
+        <button type="button" class="match-chip" data-match-env="${esc(m.id)}">
+          💡 Dulu ${esc(m.personName)} memberi ${esc(fmtRpRaw(m.amount))} — Ketuk untuk kaitkan sebagai Balasan ✓
+        </button>`).join("");
+      matchesEl.querySelectorAll("[data-match-env]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const hit = state.envelopes.find((x) => x.id === btn.dataset.matchEnv);
+          if (!hit) return;
+          linkedEnvelopeId = hit.id;
+          body.querySelector("#gIsReply").checked = true;
+          if (!body.querySelector("#gAddr").value) body.querySelector("#gAddr").value = hit.address;
+          if (!body.querySelector("#gNote").value) body.querySelector("#gNote").value = `Balas amplop ${hit.tanggal}`;
+          matchesEl.innerHTML = "";
+        });
+      });
+    };
+    nameEl.addEventListener("input", renderMatches);
+    renderMatches();
+
+    const doSave = async (keepAdding) => {
+      setFormError(form, "");
+      const recipientName = nameEl.value.trim();
+      const address = body.querySelector("#gAddr").value.trim();
+      const giftType = body.querySelector("#gType").value;
+      const eventName = body.querySelector("#gEvent").value.trim() || "Pernikahan";
+      const amount = parseAmount(amtEl);
+      const giftDetail = body.querySelector("#gDetail").value.trim();
+      const tanggal = body.querySelector("#gDate").value || todayIso();
+      const catatan = body.querySelector("#gNote").value.trim();
+      const isReply = body.querySelector("#gIsReply").checked;
+      if (!recipientName) return setFormError(form, "Nama manten / teman wajib diisi.");
+      if (amount <= 0 && !giftDetail) return setFormError(form, "Isi nominal uang atau detail kado.");
+
+      const payload = {
+        id: isEdit ? item.id : uuid(),
+        recipientName, address, eventName, giftType, amount, giftDetail,
+        tanggal, jam: isEdit ? (item.jam || nowHms()) : nowHms(), catatan,
+        isReply,
+        linkedEnvelopeId: isReply ? linkedEnvelopeId : "",
+      };
+      const btn = keepAdding ? body.querySelector("#gSaveAnother") : body.querySelector("#gSave");
+      try {
+        await withBusy(btn, "Menyimpan...", async () => {
+          ensureOnline();
+          await api.giftUpsert(payload);
+          if (payload.isReply && payload.linkedEnvelopeId) {
+            const matchedEnv = state.envelopes.find((x) => x.id === payload.linkedEnvelopeId);
+            if (matchedEnv && !matchedEnv.replied) {
+              const updatedEnv = { ...matchedEnv, replied: true, repliedAt: todayIso(), linkedGiftId: payload.id };
+              await api.envelopeUpsert(updatedEnv);
+              upsertById(state.envelopes, normalizeEnvelope(updatedEnv));
+            }
+          }
+        });
+        upsertById(state.gifts, normalizeGift(payload));
+        commitLocal();
+        toast(payload.isReply ? "Kado tersimpan & ditandai balas ✓" : "Catatan kado tersimpan 🎁");
+        if (keepAdding && !isEdit) {
+          nameEl.value = "";
+          body.querySelector("#gAddr").value = "";
+          amtEl.value = "";
+          body.querySelector("#gDetail").value = "";
+          body.querySelector("#gNote").value = "";
+          body.querySelector("#gIsReply").checked = false;
+          linkedEnvelopeId = "";
+          nameEl.focus();
+        } else {
+          closeSheet();
+        }
+      } catch (err) { setFormError(form, err.message); }
+    };
+
+    form.addEventListener("submit", (e) => { e.preventDefault(); doSave(false); });
+    const anotherBtn = body.querySelector("#gSaveAnother");
+    if (anotherBtn) anotherBtn.addEventListener("click", () => doSave(true));
+
+    if (isEdit) {
+      body.querySelector("#gDelete").addEventListener("click", async () => {
+        const ok = await askConfirm(`Hapus catatan kado "${item.recipientName}"?`);
+        if (!ok) return;
+        try {
+          await withBusy(body.querySelector("#gDelete"), "...", async () => {
+            ensureOnline();
+            await api.giftDelete(item.id);
+          });
+          removeById(state.gifts, item.id);
+          closeSheet();
+          toast("Catatan kado dihapus 🗑️");
+          commitLocal();
+        } catch (err) { setFormError(form, err.message); }
+      });
+    }
+  });
+}
+
+function parseBookLinesFromText(raw) {
+  return String(raw || "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => {
+    const clean = line.replace(/^\d+[.)]\s*/, "");
+    const amtMatch = clean.match(/(\d[\d.,]*\s*(?:rb|ribu|k|jt|juta)?)\s*$/i);
+    let amount = 0;
+    let body = clean;
+    if (amtMatch) {
+      const tok = amtMatch[1].toLowerCase().replace(/\s+/g, "");
+      const num = Number(tok.replace(/[^\d.,]/g, "").replace(/\./g, "").replace(",", ".")) || 0;
+      amount = /jt|juta/.test(tok) ? num * 1000000 : (/rb|ribu|k/.test(tok) ? num * 1000 : num);
+      body = clean.slice(0, amtMatch.index).replace(/[-–|:]+$/, "").trim();
+    }
+    const parts = body.split(/\s*[-–|/;]\s*/).map((s) => s.trim()).filter(Boolean);
+    return {
+      id: uuid(),
+      selected: true,
+      name: parts[0] || body,
+      address: parts.slice(1).join(", "),
+      amount,
+      detailKado: "",
+    };
+  }).filter((r) => r.name);
+}
+
+async function scanBookWithGemini(file, targetMode) {
+  const key = state.geminiKey || loadGeminiKey();
+  if (!key) throw new Error("Isi Gemini API Key di Pengaturan (atau tempel daftar teks manual).");
+  const base64 = await new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result || "").split(",")[1] || "");
+    r.onerror = reject;
+    r.readAsDataURL(file);
+  });
+  const prompt = targetMode === "out"
+    ? `Ekstrak SEMUA baris catatan kado/amplop kondangan pada foto ini. Balas JSON Array: [{"name":"...","address":"...","amount":angka,"detailKado":"..."}]`
+    : `Ekstrak SEMUA baris buku tamu amplop resepsi Indonesia pada foto ini. Balas JSON Array: [{"name":"...","address":"...","amount":angka,"detailKado":""}]`;
+  const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }, { inlineData: { mimeType: file.type || "image/jpeg", data: base64 } }] }],
+      generationConfig: { temperature: 0.1, responseMimeType: "application/json", thinkingConfig: { thinkingBudget: 0 } },
+    }),
+  });
+  const data = await resp.json();
+  if (!resp.ok) throw new Error((data && data.error && data.error.message) || `Gemini HTTP ${resp.status}`);
+  const txt = (((data.candidates || [])[0] || {}).content || {}).parts?.[0]?.text || "[]";
+  const arr = JSON.parse(txt.replace(/^```json|```$/g, "").trim());
+  return (Array.isArray(arr) ? arr : []).filter((x) => x && x.name).map((x) => ({
+    id: uuid(),
+    selected: true,
+    name: String(x.name || "").trim(),
+    address: String(x.address || "").trim(),
+    amount: Number(x.amount) || 0,
+    detailKado: String(x.detailKado || "").trim(),
+  }));
+}
+
+function openScanBookModal(initialTab = null) {
+  let target = initialTab || state.envTab || "in";
+  let rows = [];
+  const html = `
+    <div class="form">
+      <div class="row-2" style="margin-bottom:8px">
+        <label class="field"><span class="field-label">Masuk ke Tab</span>
+          <select id="sbTarget">
+            <option value="in" ${target === "in" ? "selected" : ""}>📥 Amplop Masuk</option>
+            <option value="out" ${target === "out" ? "selected" : ""}>🎁 Kasih Kado</option>
+          </select>
+        </label>
+        <label class="field"><span class="field-label">Tanggal Default</span>
+          <input type="date" id="sbDate" value="${todayIso()}" />
+        </label>
+      </div>
+      <div class="form-note">📷 <span>Unggah/foto halaman buku lama (${state.geminiKey ? "Gemini AI aktif ✓" : "perlu Gemini Key di Pengaturan"}) atau tempel daftar teks per baris di bawah.</span></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+        <label class="btn btn-primary btn-sm" style="cursor:pointer">📷 Pilih / Foto Halaman<input type="file" id="sbFile" accept="image/*" capture="environment" class="hidden" /></label>
+        <button type="button" class="btn btn-soft btn-sm" id="sbParseTextBtn">📋 Baca Teks</button>
+      </div>
+      <textarea id="sbTextArea" rows="3" placeholder="Atau tempel teks per baris:&#10;H. Ahmad Fauzi - Jl. Melati 12 - 300000&#10;Siti Aminah - Griya Indah - 150000"></textarea>
+      <div class="form-error" id="sbErr" role="alert"></div>
+      <div id="sbPreview"></div>
+      <div class="form-actions" id="sbFooter">
+        <button type="button" class="btn btn-ghost" data-sheet-close>Tutup</button>
+        <button type="button" class="btn btn-primary hidden" id="sbSaveBtn">Simpan Terpilih</button>
+      </div>
+    </div>`;
+
+  openSheet("Scan Buku Lama (Multi-Baris) 📷", html, (body) => {
+    const errEl = body.querySelector("#sbErr");
+    const prevEl = body.querySelector("#sbPreview");
+    const saveBtn = body.querySelector("#sbSaveBtn");
+
+    const drawPreview = () => {
+      const selCount = rows.filter((r) => r.selected && r.name).length;
+      saveBtn.classList.toggle("hidden", rows.length === 0);
+      saveBtn.disabled = selCount === 0;
+      saveBtn.textContent = `Simpan ${selCount} Data ✨`;
+      if (!rows.length) { prevEl.innerHTML = ""; return; }
+      prevEl.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:800;margin-top:6px">
+          <span>Terbaca ${rows.length} baris</span>
+          <label><input type="checkbox" id="sbReplied" /> Tandai Sudah Dibalas ✓</label>
+        </div>
+        <div class="scan-batch-list">
+          ${rows.map((r, i) => `
+            <div class="scan-batch-row" data-sb-idx="${i}">
+              <input type="checkbox" class="sb-chk" ${r.selected ? "checked" : ""} />
+              <input type="text" class="sb-name" value="${esc(r.name)}" placeholder="Nama" style="flex:1.2" />
+              <input type="text" class="sb-addr" value="${esc(r.address)}" placeholder="Alamat" style="flex:1" />
+              <input type="number" class="sb-amt" value="${r.amount}" placeholder="Nominal" style="width:88px" />
+            </div>`).join("")}
+        </div>`;
+      prevEl.querySelectorAll(".scan-batch-row").forEach((rowEl) => {
+        const idx = Number(rowEl.dataset.sbIdx);
+        rowEl.querySelector(".sb-chk").addEventListener("change", (e) => { rows[idx].selected = e.target.checked; drawPreview(); });
+        rowEl.querySelector(".sb-name").addEventListener("input", (e) => { rows[idx].name = e.target.value; });
+        rowEl.querySelector(".sb-addr").addEventListener("input", (e) => { rows[idx].address = e.target.value; });
+        rowEl.querySelector(".sb-amt").addEventListener("input", (e) => { rows[idx].amount = Number(e.target.value) || 0; });
+      });
+    };
+
+    body.querySelector("#sbFile").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      errEl.textContent = "";
+      target = body.querySelector("#sbTarget").value;
+      prevEl.innerHTML = `<div class="hint" style="padding:12px">⏳ AI sedang membaca tulisan buku...</div>`;
+      try {
+        const scanned = await scanBookWithGemini(file, target);
+        rows = rows.concat(scanned);
+        if (!scanned.length) errEl.textContent = "Tidak ada baris nama terbaca di foto.";
+      } catch (err) { errEl.textContent = err.message; }
+      drawPreview();
+    });
+
+    body.querySelector("#sbParseTextBtn").addEventListener("click", () => {
+      errEl.textContent = "";
+      const parsed = parseBookLinesFromText(body.querySelector("#sbTextArea").value);
+      if (!parsed.length) { errEl.textContent = "Tulis/tempel minimal 1 baris (contoh: Ahmad - Jl Melati - 200000)."; return; }
+      rows = rows.concat(parsed);
+      body.querySelector("#sbTextArea").value = "";
+      drawPreview();
+    });
+
+    saveBtn.addEventListener("click", async () => {
+      errEl.textContent = "";
+      target = body.querySelector("#sbTarget").value;
+      const defDate = body.querySelector("#sbDate").value || todayIso();
+      const repEl = body.querySelector("#sbReplied");
+      const markReplied = !!(repEl && repEl.checked);
+      const chosen = rows.filter((r) => r.selected && r.name.trim());
+      if (!chosen.length) return;
+      try {
+        await withBusy(saveBtn, "Menyimpan...", async () => {
+          ensureOnline();
+          if (target === "out") {
+            const payload = chosen.map((r) => ({
+              id: uuid(), recipientName: r.name.trim(), address: r.address.trim(),
+              eventName: "Pernikahan", giftType: r.detailKado && r.amount <= 0 ? "KADO" : (r.detailKado ? "KEDUANYA" : "UANG"),
+              amount: Number(r.amount) || 0, giftDetail: r.detailKado || "", tanggal: defDate, jam: nowHms(),
+              catatan: "", isReply: markReplied, linkedEnvelopeId: "",
+            }));
+            await api.giftBatchUpsert(payload);
+            payload.forEach((p) => upsertById(state.gifts, normalizeGift(p)));
+          } else {
+            const payload = chosen.map((r) => ({
+              id: uuid(), personName: r.name.trim(), address: r.address.trim(),
+              amount: Number(r.amount) || 0, tanggal: defDate, jam: nowHms(),
+              catatan: r.detailKado ? `Kado: ${r.detailKado}` : "", replied: markReplied,
+              repliedAt: markReplied ? defDate : "", linkedGiftId: "",
+            }));
+            await api.envelopeBatchUpsert(payload);
+            payload.forEach((p) => upsertById(state.envelopes, normalizeEnvelope(p)));
+          }
+        });
+        state.envTab = target;
+        closeSheet();
+        commitLocal();
+        toast(`${chosen.length} catatan dari hasil scan tersimpan ✨`);
+      } catch (err) { errEl.textContent = err.message; }
+    });
+  }, { wide: true });
+}
+
 function downloadEnvelopesCsv() {
-  const rows = state.envelopes.slice().sort((a, b) => (b.tanggal + (b.jam || "")).localeCompare(a.tanggal + (a.jam || "")));
+  const isGift = state.envTab === "out";
+  const rows = (isGift ? state.gifts : state.envelopes).slice().sort((a, b) => (b.tanggal + (b.jam || "")).localeCompare(a.tanggal + (a.jam || "")));
   const total = rows.reduce((a, x) => a + x.amount, 0);
-  const lines = [
-    ["Rekap Amplop Resepsi - Catalyst"],
-    ["Total Pemberi", rows.length],
+  const lines = isGift ? [
+    ["Rekap Kasih Kado & Kondangan - Catalyst"],
+    ["Total Acara", rows.length],
+    ["Sudah Balas Amplop", rows.filter((x) => x.isReply).length],
     ["Total Nominal", fmtRpRaw(total)],
     [],
-    ["No", "Nama", "Alamat", "Nominal", "Tanggal", "Jam", "Catatan"],
-    ...rows.map((e, i) => [i + 1, e.personName, e.address, Math.round(e.amount), e.tanggal, (e.jam || "").slice(0, 5), e.catatan]),
+    ["No", "Nama", "Alamat", "Acara", "Nominal", "DetailKado", "StatusBalas", "Tanggal", "Catatan"],
+    ...rows.map((g, i) => [i + 1, g.recipientName, g.address, g.eventName, Math.round(g.amount), g.giftDetail, g.isReply ? "Sudah" : "Baru", g.tanggal, g.catatan]),
+  ] : [
+    ["Rekap Amplop Masuk - Catalyst"],
+    ["Total Pemberi", rows.length],
+    ["Sudah Dibalas", rows.filter((x) => x.replied).length],
+    ["Total Nominal", fmtRpRaw(total)],
+    [],
+    ["No", "Nama", "Alamat", "Nominal", "StatusBalas", "Tanggal", "Jam", "Catatan"],
+    ...rows.map((e, i) => [i + 1, e.personName, e.address, Math.round(e.amount), e.replied ? "Sudah" : "Belum", e.tanggal, (e.jam || "").slice(0, 5), e.catatan]),
   ];
   const csv = lines.map((row) => row.map(csvCell).join(";")).join("\n");
-  downloadBlob("catalyst-amplop-resepsi.csv", "\ufeff" + csv, "text/csv;charset=utf-8");
-  toast("CSV Amplop Resepsi diunduh 📊");
+  downloadBlob(isGift ? "catalyst-kasih-kado.csv" : "catalyst-amplop-resepsi.csv", "\ufeff" + csv, "text/csv;charset=utf-8");
+  toast("CSV Resepsi diunduh 📊");
 }
 
 function downloadEnvelopesPdf() {
   const lib = window.jspdf;
   if (!lib || !lib.jsPDF) return toast("Library PDF belum termuat. Coba lagi saat online.", "error");
+  const isGift = state.envTab === "out";
   const doc = new lib.jsPDF({ unit: "mm", format: "a4" });
-  const rows = state.envelopes.slice().sort((a, b) => (b.tanggal + (b.jam || "")).localeCompare(a.tanggal + (a.jam || "")));
+  const rows = (isGift ? state.gifts : state.envelopes).slice().sort((a, b) => (b.tanggal + (b.jam || "")).localeCompare(a.tanggal + (a.jam || "")));
   const total = rows.reduce((a, x) => a + x.amount, 0);
   const m = 14;
   const pw = doc.internal.pageSize.getWidth();
@@ -2541,10 +3196,10 @@ function downloadEnvelopesPdf() {
     doc.setTextColor(255, 255, 255);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(17);
-    doc.text("Rekap Amplop Resepsi", m, 15);
+    doc.text(isGift ? "Rekap Kasih Kado & Kondangan" : "Rekap Amplop Masuk Resepsi", m, 15);
     doc.setFont("helvetica", "normal");
     doc.setFontSize(10);
-    doc.text(`${rows.length} pemberi · Total ${fmtRpRaw(total)}`, m, 23);
+    doc.text(`${rows.length} catatan · Total ${fmtRpRaw(total)}`, m, 23);
     doc.text("Catalyst", pw - m, 15, { align: "right" });
     doc.setTextColor(61, 42, 63);
   };
@@ -2554,71 +3209,23 @@ function downloadEnvelopesPdf() {
   doc.text("No", m, y);
   doc.text("Nama", m + 10, y);
   doc.text("Alamat", m + 75, y);
-  doc.text("Nominal", pw - m, y, { align: "right" });
+  doc.text("Nominal / Kado", pw - m, y, { align: "right" });
   y += 6;
   doc.setFont("helvetica", "normal");
 
-  rows.forEach((e, i) => {
+  rows.forEach((r, i) => {
     if (y > ph - 18) { doc.addPage(); drawHead(); y = 44; }
+    const rep = isGift ? r.isReply : r.replied;
+    const nameTxt = (rep ? "✓ " : "") + (isGift ? r.recipientName : r.personName);
+    const valTxt = isGift && r.amount <= 0 ? (r.giftDetail || "Kado") : fmtRpRaw(r.amount);
     doc.text(String(i + 1) + ".", m, y);
-    doc.text(String(e.personName || "").slice(0, 30), m + 10, y);
-    doc.text(String(e.address || "-").slice(0, 32), m + 75, y);
-    doc.text(fmtRpRaw(e.amount), pw - m, y, { align: "right" });
+    doc.text(String(nameTxt || "").slice(0, 30), m + 10, y);
+    doc.text(String(r.address || "-").slice(0, 32), m + 75, y);
+    doc.text(valTxt, pw - m, y, { align: "right" });
     y += 6.5;
   });
-  doc.save("catalyst-amplop-resepsi.pdf");
-  toast("PDF Amplop Resepsi diunduh 📄");
-}
-
-function openEnvelopeBackendModal() {
-  const cur = state.envCfg || { url: "", secret: "" };
-  const html = `
-    <form class="form" id="envCfgForm" novalidate>
-      <div class="form-note">💌 <span>Kosongkan kedua kolom kalau mau ikut link keuangan utama (tab <b>AmplopResepsi</b>). Isi link Apps Script ke-2 kalau mau Spreadsheet terpisah total.</span></div>
-      <label class="field"><span class="field-label">URL Web App Khusus Resepsi</span>
-        <input type="url" id="ecUrl" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(cur.url)}" /></label>
-      <label class="field"><span class="field-label">Webhook Secret Resepsi</span>
-        <input type="password" id="ecSecret" placeholder="secret resepsi" value="${esc(cur.secret)}" /></label>
-      <div class="form-error" role="alert"></div>
-      <div class="form-actions">
-        ${cur.url ? `<button type="button" class="btn btn-ghost" id="ecClear">Pakai Link Utama</button>` : ""}
-        <button type="submit" class="btn btn-primary" id="ecSave">Simpan &amp; Muat Data</button>
-      </div>
-    </form>`;
-  openSheet("Backend Khusus Resepsi 🔗", html, (body) => {
-    const form = body.querySelector("#envCfgForm");
-    form.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const url = body.querySelector("#ecUrl").value.trim().replace(/\s/g, "");
-      const secret = body.querySelector("#ecSecret").value.trim();
-      if (!url && !secret) {
-        state.envCfg = null;
-        localStorage.removeItem(LS_ENVELOPE_CFG);
-        closeSheet();
-        renderSettings();
-        return loadAll();
-      }
-      if (!url.startsWith("https://") || !url.includes("script.google.com")) {
-        return setFormError(form, "URL harus URL Web App Apps Script (https://script.google.com/.../exec).");
-      }
-      if (!secret) return setFormError(form, "Secret resepsi tidak boleh kosong.");
-      state.envCfg = { url, secret };
-      localStorage.setItem(LS_ENVELOPE_CFG, JSON.stringify(state.envCfg));
-      closeSheet();
-      toast("Link resepsi diperbarui 🔗");
-      renderSettings();
-      loadAll();
-    });
-    const clr = body.querySelector("#ecClear");
-    if (clr) clr.addEventListener("click", () => {
-      state.envCfg = null;
-      localStorage.removeItem(LS_ENVELOPE_CFG);
-      closeSheet();
-      toast("Kembali memakai link keuangan utama");
-      renderSettings();
-      loadAll();
-    });
-  });
+  doc.save(isGift ? "catalyst-kasih-kado.pdf" : "catalyst-amplop-resepsi.pdf");
+  toast("PDF Resepsi diunduh 📄");
 }
 
 // ---------------- Pengaturan ----------------
@@ -2636,6 +3243,7 @@ function maskUrl(url) {
 }
 
 function renderSettings() {
+  applyReceptionModeUi();
   const el = document.getElementById("settingsBody");
   let installHtml;
   if (isStandalone()) installHtml = `<span class="badge badge-ok">Terpasang ✓</span>`;
@@ -2653,25 +3261,89 @@ function renderSettings() {
     : "Memakai bot yang terdaftar di Apps Script (kalau sudah diaktifkan dari aplikasi HP).";
   const customEnv = !!(state.envCfg && state.envCfg.url && state.envCfg.secret);
 
+  if (state.receptionMode) {
+    const useSep = state.envLinkChoiceCustom !== undefined ? state.envLinkChoiceCustom : customEnv;
+    el.innerHTML = `
+      <section class="card set-group">
+        <h3>💌 Mode Resepsi Sedang Aktif</h3>
+        <p class="set-desc">Tab keuangan disembunyikan. Ketuk <b>Keuangan</b> di pojok kanan atas kapan saja untuk kembali ke pengaturan &amp; menu keuangan lengkap.</p>
+        <button class="btn btn-primary btn-block" type="button" data-goto="envelopes">Buka Buku Resepsi (Amplop &amp; Kado) →</button>
+      </section>
+
+      <section class="card set-group">
+        <h3>🔗 Pengaturan Link Resepsi</h3>
+        <label class="switch-row" style="cursor:pointer;gap:10px">
+          <input type="radio" name="recLinkMode" value="same" ${!useSep ? "checked" : ""} style="width:18px;height:18px;flex:none" />
+          <div class="switch-text">
+            <div class="switch-title">Pakai Link Sama (Keuangan Utama)</div>
+            <div class="switch-sub">Tersimpan aman terpisah di sheet <b>AmplopResepsi</b> &amp; <b>KadoDiberikan</b>.</div>
+          </div>
+        </label>
+        <label class="switch-row" style="cursor:pointer;gap:10px">
+          <input type="radio" name="recLinkMode" value="diff" ${useSep ? "checked" : ""} style="width:18px;height:18px;flex:none" />
+          <div class="switch-text">
+            <div class="switch-title">Pakai Link / Spreadsheet Beda</div>
+            <div class="switch-sub">Pakai URL Apps Script &amp; Google Sheet ke-2 khusus Resepsi.</div>
+          </div>
+        </label>
+        ${useSep ? `
+          <form class="form" id="recInlineCfg" style="margin-top:10px" novalidate>
+            <label class="field"><span class="field-label">URL Web App Khusus Resepsi</span>
+              <input type="url" id="recUrl" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(state.envCfg ? state.envCfg.url : "")}" /></label>
+            <label class="field"><span class="field-label">Webhook Secret Resepsi</span>
+              <input type="password" id="recSecret" placeholder="secret resepsi" value="${esc(state.envCfg ? state.envCfg.secret : "")}" /></label>
+            <div class="form-error" id="recCfgErr" role="alert"></div>
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary btn-sm">Simpan Link &amp; Muat Data</button>
+            </div>
+          </form>` : ""}
+      </section>
+
+      <section class="card set-group">
+        <h3>📷 Scan Buku Lama (Gemini AI)</h3>
+        <p class="set-desc">${state.geminiKey ? "Gemini Key aktif ✓ Siap membaca foto halaman buku lama di browser." : "Opsional: isi Gemini API Key (aistudio.google.com) agar bisa scan foto buku lama langsung dari Web."}</p>
+        <form class="form" id="recGeminiForm" novalidate>
+          <label class="field"><span class="field-label">Gemini API Key</span>
+            <input type="password" id="recGeminiKey" placeholder="AIzaSy..." value="${esc(state.geminiKey || "")}" /></label>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-soft btn-sm">Simpan Gemini Key</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="card set-group">
+        <h3>📲 Tampilan &amp; Sinkronisasi Resepsi</h3>
+        <div class="switch-row">
+          <div class="switch-text"><div class="switch-title">Sembunyikan nominal</div><div class="switch-sub">Ganti angka rupiah menjadi •••</div></div>
+          <label class="switch"><input type="checkbox" data-setting="hide" ${state.hide ? "checked" : ""} /><span class="track"></span></label>
+        </div>
+        <div class="set-row">
+          <span class="set-ico"><svg class="ico"><use href="#i-refresh"/></svg></span>
+          <div class="set-text"><div class="set-title">Sinkronkan sekarang</div><div class="set-sub">${state.loadedAt ? "Terakhir: " + esc(new Date(state.loadedAt).toLocaleString("id-ID")) : "Belum tersinkron"}</div></div>
+          <button class="btn btn-soft btn-sm" type="button" data-action="refresh">Sync</button>
+        </div>
+        ${installHtml ? `
+        <div class="set-row">
+          <span class="set-ico"><svg class="ico"><use href="#i-phone"/></svg></span>
+          <div class="set-text"><div class="set-title">Pasang di perangkat</div><div class="set-sub">${esc(installSub)}</div></div>
+          ${installHtml}
+        </div>` : ""}
+        <div class="set-row">
+          <span class="set-ico"><svg class="ico"><use href="#i-logout"/></svg></span>
+          <div class="set-text"><div class="set-title">Putuskan koneksi</div><div class="set-sub">Hapus konfigurasi dari browser ini.</div></div>
+          <button class="btn btn-danger-soft btn-sm" type="button" data-action="disconnect">Putuskan</button>
+        </div>
+      </section>`;
+    return;
+  }
+
   el.innerHTML = `
     <section class="card set-group">
-      <h3>💌 Mode Resepsi &amp; Amplop</h3>
-      <div class="switch-row">
-        <div class="switch-text">
-          <div class="switch-title">Aktifkan Mode Resepsi</div>
-          <div class="switch-sub">${state.receptionMode ? "Aktif — Halaman keuangan disembunyikan, langsung fokus pencatatan amplop." : "Mati — Nyalakan saat acara agar langsung masuk ke catatan amplop tamu."}</div>
-        </div>
-        <label class="switch"><input type="checkbox" data-setting="reception-mode" ${state.receptionMode ? "checked" : ""} aria-label="Mode Resepsi" /><span class="track"></span></label>
-      </div>
+      <h3>💌 Resepsi (Amplop &amp; Kado)</h3>
       <div class="set-row">
         <span class="set-ico"><svg class="ico"><use href="#i-gift"/></svg></span>
-        <div class="set-text"><div class="set-title">Daftar Amplop Resepsi</div><div class="set-sub">${state.envelopes.length} tamu · Total ${esc(fmtRpRaw(state.envelopes.reduce((a, x) => a + x.amount, 0)))}</div></div>
+        <div class="set-text"><div class="set-title">Buka Buku Resepsi (Amplop &amp; Kado)</div><div class="set-sub">${state.envelopes.length} masuk · ${state.gifts.length} kasih kado (pilih 'Resepsi' di pojok kanan atas untuk Mode Resepsi khusus)</div></div>
         <button class="btn btn-soft btn-sm" type="button" data-goto="envelopes">Buka</button>
-      </div>
-      <div class="set-row">
-        <span class="set-ico"><svg class="ico"><use href="#i-wallet"/></svg></span>
-        <div class="set-text"><div class="set-title">Backend Khusus Resepsi</div><div class="set-sub">${customEnv ? "Terpisah: " + esc(maskUrl(state.envCfg.url)) : "Mengikuti Apps Script keuangan utama"}</div></div>
-        <button class="btn btn-soft btn-sm" type="button" data-action="env-backend">Atur</button>
       </div>
     </section>
 
@@ -2717,7 +3389,6 @@ function renderSettings() {
       </div>
     </section>
 
-    ${!state.receptionMode ? `
     <section class="card set-group">
       <h3>📄 Laporan Bulanan</h3>
       <p class="set-desc">Unduh ringkasan &amp; daftar transaksi bulan ${esc(monthLabel(state.month))}.</p>
@@ -2726,7 +3397,7 @@ function renderSettings() {
         <button class="btn btn-soft btn-sm" type="button" data-download="csv">📊 CSV</button>
         <button class="btn btn-ghost btn-sm" type="button" data-goto="history">Pilih bulan lain</button>
       </div>
-    </section>` : ""}
+    </section>
 
     <section class="card set-group">
       <h3>🔗 Koneksi</h3>
@@ -2888,7 +3559,7 @@ function merchantDatalist() {
 
 // ---------------- Menu tambah (FAB) & Suara AI ----------------
 function openAddMenu() {
-  if (state.receptionMode) return openEnvelopeForm();
+  if (state.receptionMode) return state.envTab === "out" ? openGiftForm() : openEnvelopeForm();
   openSheet("Tambah apa hari ini? ✨", `
     <div class="action-list">
       <button class="action-row" type="button" data-add="voice"><span class="emo" style="--cbg:#D1FAE5" aria-hidden="true">🎙️</span><div><b>Catat Suara AI / Cepat</b><span>Bicara atau ketik kalimat transaksi otomatis</span></div></button>
@@ -4152,7 +4823,7 @@ function disconnect() {
   localStorage.removeItem(LS_CACHE);
   localStorage.removeItem(LS_ENVELOPE_CFG);
   localStorage.removeItem(LS_RECEPTION_MODE);
-  Object.assign(state, { url: "", secret: "", telegram: null, envCfg: null, receptionMode: false, transactions: [], envelopes: [], envSearch: "", budgets: [], goals: [], recurring: [], debts: [], debtPayments: [], loadedAt: 0 });
+  Object.assign(state, { url: "", secret: "", telegram: null, envCfg: null, receptionMode: false, transactions: [], envelopes: [], gifts: [], envTab: "in", envSort: "newest", envReplyFilter: "all", envSearch: "", budgets: [], goals: [], recurring: [], debts: [], debtPayments: [], loadedAt: 0 });
   showSetup();
   setupMsg("Koneksi diputus. Data di browser ini sudah dihapus.", false);
 }
@@ -4322,17 +4993,47 @@ function bindEvents() {
     if (!target.closest("#downloadMenu") && !target.closest("#downloadBtn")) {
       document.getElementById("downloadMenu").classList.add("hidden");
     }
-    const el = target.closest("[data-tab],[data-goto],[data-tx],[data-env-id],[data-env-export],[data-open-wallet],[data-debt-tab],[data-debt-filter],[data-debt-pay],[data-debt-history],[data-debt-edit],[data-debt-del],[data-filter-kind],[data-month],[data-budget-month],[data-budget],[data-goal-edit],[data-goal-tabung],[data-recurring],[data-download],[data-theme-pick],[data-action],[data-sheet-close],[data-gran],[data-stats-tab],[data-chart-type],[data-cat-kind],[data-heat-day],[data-add]");
+    const sortMenuEl = document.getElementById("envSortMenu");
+    if (sortMenuEl && !target.closest(".env-sort-wrap")) {
+      sortMenuEl.classList.add("hidden");
+    }
+    if (target.closest("#envSortBtn")) {
+      if (sortMenuEl) sortMenuEl.classList.toggle("hidden");
+      return;
+    }
+    const el = target.closest("[data-tab],[data-goto],[data-tx],[data-env-id],[data-gift-id],[data-env-tab],[data-env-sort],[data-env-reply],[data-env-export],[data-mode-pill],[data-open-wallet],[data-debt-tab],[data-debt-filter],[data-debt-pay],[data-debt-history],[data-debt-edit],[data-debt-del],[data-filter-kind],[data-month],[data-budget-month],[data-budget],[data-goal-edit],[data-goal-tabung],[data-recurring],[data-download],[data-theme-pick],[data-action],[data-sheet-close],[data-gran],[data-stats-tab],[data-chart-type],[data-cat-kind],[data-heat-day],[data-add]");
     if (!el) return;
     const d = el.dataset;
     if (d.sheetClose !== undefined) return closeSheet();
+    if (d.modePill) {
+      const next = d.modePill === "reception";
+      if (state.receptionMode !== next) {
+        state.receptionMode = next;
+        localStorage.setItem(LS_RECEPTION_MODE, next ? "1" : "0");
+        renderSettings();
+        toast(next ? "Mode Resepsi diaktifkan 💌" : "Kembali ke Mode Keuangan");
+      }
+      return;
+    }
+    if (d.envTab) { state.envTab = d.envTab; return renderEnvelopes(); }
+    if (d.envSort) {
+      state.envSort = d.envSort;
+      if (sortMenuEl) sortMenuEl.classList.add("hidden");
+      return renderEnvelopes();
+    }
+    if (d.envReply) {
+      state.envReplyFilter = d.envReply;
+      if (sortMenuEl) sortMenuEl.classList.add("hidden");
+      return renderEnvelopes();
+    }
     if (d.add) {
       if (d.add === "voice") return openVoiceForm();
       if (d.add === "transfer") return openTransferForm();
-      if (d.add === "envelope") return openEnvelopeForm();
+      if (d.add === "envelope") return state.envTab === "out" ? openGiftForm() : openEnvelopeForm();
       return openTxForm({ tipe: d.add });
     }
     if (d.envId) { const env = state.envelopes.find((x) => x.id === d.envId); return env && openEnvelopeDetail(env); }
+    if (d.giftId) { const g = state.gifts.find((x) => x.id === d.giftId); return g && openGiftDetail(g); }
     if (d.envExport) return d.envExport === "pdf" ? downloadEnvelopesPdf() : downloadEnvelopesCsv();
     if (d.openWallet !== undefined) return openWalletSheet(d.openWallet);
     if (d.debtTab) { state.debtTab = d.debtTab; return renderDebts(); }
@@ -4369,11 +5070,19 @@ function bindEvents() {
     switch (d.action) {
       case "add": return openAddMenu();
       case "add-envelope": return openEnvelopeForm();
+      case "add-reception-entry": return state.envTab === "out" ? openGiftForm() : openEnvelopeForm();
+      case "scan-book": return openScanBookModal();
+      case "clear-env-filter": {
+        state.envSearch = "";
+        state.envReplyFilter = "all";
+        const s = document.getElementById("envSearch");
+        if (s) s.value = "";
+        return renderEnvelopes();
+      }
       case "add-debt": return openDebtForm(null, state.debtTab);
       case "add-budget": return openBudgetForm();
       case "add-goal": return openGoalForm();
       case "add-recurring": return openRecurringForm();
-      case "env-backend": return openEnvelopeBackendModal();
       case "copy-budgets": return copyBudgetsFromPrevMonth();
       case "install": return promptInstall();
       case "dismiss-install":
@@ -4411,6 +5120,17 @@ function bindEvents() {
 
   document.addEventListener("change", (e) => {
     const t = e.target;
+    if (t.name === "recLinkMode") {
+      const diff = t.value === "diff";
+      state.envLinkChoiceCustom = diff;
+      if (!diff && state.envCfg) {
+        state.envCfg = null;
+        localStorage.removeItem(LS_ENVELOPE_CFG);
+        toast("Kembali memakai link keuangan utama");
+        loadAll();
+      }
+      return renderSettings();
+    }
     if (t.dataset && t.dataset.recurringToggle) return toggleRecurring(t.dataset.recurringToggle, t.checked, t);
     if (t.dataset && t.dataset.setting === "hide") {
       state.hide = t.checked;
@@ -4427,10 +5147,42 @@ function bindEvents() {
       localStorage.setItem(LS_RECEPTION_MODE, state.receptionMode ? "1" : "0");
       applyReceptionModeUi();
       renderSettings();
-      goTo(state.receptionMode ? "envelopes" : "home", { replace: true });
       return toast(state.receptionMode ? "Mode Resepsi diaktifkan 💌" : "Mode Resepsi dimatikan");
     }
     return undefined;
+  });
+
+  document.addEventListener("submit", (e) => {
+    const form = e.target;
+    if (form.id === "recInlineCfg") {
+      e.preventDefault();
+      const url = (document.getElementById("recUrl").value || "").trim().replace(/\s/g, "");
+      const secret = (document.getElementById("recSecret").value || "").trim();
+      const errEl = document.getElementById("recCfgErr");
+      if (!url.startsWith("https://") || !url.includes("script.google.com")) {
+        if (errEl) errEl.textContent = "URL harus Apps Script Web App (https://script.google.com/.../exec).";
+        return;
+      }
+      if (!secret) {
+        if (errEl) errEl.textContent = "Secret resepsi tidak boleh kosong.";
+        return;
+      }
+      if (errEl) errEl.textContent = "";
+      state.envCfg = { url, secret };
+      state.envLinkChoiceCustom = true;
+      localStorage.setItem(LS_ENVELOPE_CFG, JSON.stringify(state.envCfg));
+      toast("Link khusus resepsi tersimpan 🔗");
+      renderSettings();
+      loadAll();
+    } else if (form.id === "recGeminiForm") {
+      e.preventDefault();
+      const key = (document.getElementById("recGeminiKey").value || "").trim();
+      state.geminiKey = key;
+      if (key) localStorage.setItem(LS_GEMINI_KEY, key);
+      else localStorage.removeItem(LS_GEMINI_KEY);
+      renderSettings();
+      toast(key ? "Gemini API Key tersimpan ✨" : "Gemini API Key dihapus");
+    }
   });
 
   window.addEventListener("hashchange", () => showPage(pageFromHash()));
