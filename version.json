@@ -1,7 +1,7 @@
 {
-  "versionCode": 3,
-  "versionName": "3.4.1",
-  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.4.1-release.apk",
-  "releaseNotes": "Tata letak dompet tetap & sinkron 2 arah (HP & Web), filter riwayat khusus per dompet, serta notifikasi pembaruan otomatis.",
+  "versionCode": 4,
+  "versionName": "3.4.2",
+  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.4.2-release.apk",
+  "releaseNotes": "Ikon Api Streak kini transparan tanpa kontainer di HP & Web, tampilan versi aplikasi lebih ringkas tanpa nomor build.",
   "publishedAt": "2026-12-09"
 }
