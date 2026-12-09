@@ -11,8 +11,8 @@
  */
 "use strict";
 
-const APP_VERSION = "3.4.0";
-const APK_FILENAME = "Catalyst-v3.4.0-release.apk";
+const APP_VERSION = "3.4.1";
+const APK_FILENAME = "Catalyst-v3.4.1-release.apk";
 const APK_SIZE_LABEL = "~38,6 MB";
 function apkDownloadUrl() {
   return (typeof window !== "undefined" && window.CATALYST_APK_URL && String(window.CATALYST_APK_URL).trim())
@@ -29,6 +29,9 @@ const LS_KEY = "ck_dashboard_config_v1";
 const LS_HIDE = "ck_dashboard_hide";
 const LS_ACCOUNT_ORDER = "ck_dashboard_account_order";
 const LS_ADDED_ACCOUNTS = "ck_dashboard_added_accounts_v1";
+const LS_ACCOUNT_PREFS_AT = "ck_dashboard_account_prefs_at_v1";
+const LS_ACCOUNT_PREFS_DIRTY = "ck_dashboard_account_prefs_dirty_v1";
+const LS_ACCOUNT_PREFS_SYNCED_URL = "ck_dashboard_account_prefs_synced_url_v1";
 const LS_THEME = "ck_dashboard_theme";
 const LS_CACHE = "ck_dashboard_cache_v1";
 const LS_NOTIFY = "ck_dashboard_notify";
@@ -380,7 +383,7 @@ function loadAddedAccounts() {
   } catch (e) { /* abaikan */ }
   return [];
 }
-function saveAddedAccounts(list) {
+function saveAddedAccounts(list, { sync = true } = {}) {
   const seen = new Map();
   (list || []).forEach((n) => {
     const clean = String(n || "").trim();
@@ -388,6 +391,7 @@ function saveAddedAccounts(list) {
   });
   const out = [...seen.values()];
   localStorage.setItem(LS_ADDED_ACCOUNTS, JSON.stringify(out));
+  if (sync) markAccountPrefsDirtyAndPush();
   return out;
 }
 function addAddedAccount(name) {
@@ -396,8 +400,12 @@ function addAddedAccount(name) {
   const s = accountStyle(clean);
   const canonical = s && s.logoKey !== "custom" && !/^tabungan\b/i.test(clean) ? s.name : clean;
   const cur = loadAddedAccounts();
-  if (!cur.some((x) => sameText(x, canonical))) cur.push(canonical);
-  return saveAddedAccounts(cur);
+  if (!cur.some((x) => sameText(x, canonical))) {
+    cur.push(canonical);
+    saveAccountOrder([...savedAccountOrder(), canonical], { sync: false });
+    return saveAddedAccounts(cur, { sync: true });
+  }
+  return cur;
 }
 function toggleAddedAccount(name) {
   const clean = String(name || "").trim();
@@ -406,11 +414,12 @@ function toggleAddedAccount(name) {
   const idx = cur.findIndex((x) => sameText(x, clean));
   if (idx >= 0) {
     cur.splice(idx, 1);
-    saveAddedAccounts(cur);
+    saveAddedAccounts(cur, { sync: true });
     return false;
   }
   cur.push(clean);
-  saveAddedAccounts(cur);
+  saveAccountOrder([...savedAccountOrder(), clean], { sync: false });
+  saveAddedAccounts(cur, { sync: true });
   return true;
 }
 function savedAccountOrder() {
@@ -421,11 +430,83 @@ function savedAccountOrder() {
     return [];
   }
 }
-function normalizedAccountOrder(extraNames = []) {
-  return [...new Set([...savedAccountOrder(), ...DEFAULT_ACCOUNT_ORDER, ...extraNames])];
+function dedupAccountOrder(list) {
+  const seen = new Map();
+  (list || []).forEach((n) => {
+    const clean = String(n || "").trim();
+    if (clean && !seen.has(clean.toLowerCase())) seen.set(clean.toLowerCase(), clean);
+  });
+  return [...seen.values()];
 }
-function saveAccountOrder(order) {
-  localStorage.setItem(LS_ACCOUNT_ORDER, JSON.stringify(normalizedAccountOrder(order)));
+function normalizedAccountOrder(extraNames = []) {
+  return dedupAccountOrder([...savedAccountOrder(), ...DEFAULT_ACCOUNT_ORDER, ...extraNames]);
+}
+function saveAccountOrder(order, { sync = true } = {}) {
+  // Utamakan urutan baru dari user di posisi terdepan (jangan ditimpa urutan lama)
+  const next = dedupAccountOrder([...(order || []), ...savedAccountOrder(), ...DEFAULT_ACCOUNT_ORDER]);
+  localStorage.setItem(LS_ACCOUNT_ORDER, JSON.stringify(next));
+  if (sync) markAccountPrefsDirtyAndPush();
+  return next;
+}
+function currentAccountPrefsPayload() {
+  const at = Number(localStorage.getItem(LS_ACCOUNT_PREFS_AT) || 0) || Date.now();
+  return {
+    accountOrder: normalizedAccountOrder(loadAddedAccounts()),
+    addedAccounts: loadAddedAccounts(),
+    customAccountGroups: {},
+    updatedAt: at,
+  };
+}
+let accountPrefsSyncInFlight = false;
+function markAccountPrefsDirtyAndPush() {
+  const now = Date.now();
+  try {
+    localStorage.setItem(LS_ACCOUNT_PREFS_AT, String(now));
+    localStorage.setItem(LS_ACCOUNT_PREFS_DIRTY, "1");
+  } catch (e) { /* abaikan */ }
+  if (!state.url || isLocalMode()) return;
+  pushAccountPrefsToCloud(true);
+}
+function pushAccountPrefsToCloud(force = false) {
+  if (!state.url || isLocalMode() || accountPrefsSyncInFlight) return;
+  accountPrefsSyncInFlight = true;
+  const payload = currentAccountPrefsPayload();
+  api.accountPrefsSync(payload, force)
+    .then((res) => {
+      if (res && res.accountPrefs) {
+        try {
+          localStorage.removeItem(LS_ACCOUNT_PREFS_DIRTY);
+          localStorage.setItem(LS_ACCOUNT_PREFS_AT, String(Number(res.accountPrefs.updatedAt) || payload.updatedAt));
+          localStorage.setItem(LS_ACCOUNT_PREFS_SYNCED_URL, state.url);
+        } catch (e) { /* abaikan */ }
+      }
+    })
+    .catch(() => { /* jika offline / Code.gs belum v8, akan otomatis retry saat sync berikutnya */ })
+    .finally(() => { accountPrefsSyncInFlight = false; });
+}
+function reconcileCloudAccountPrefs(cloud, apiVersion) {
+  if (!cloud || typeof cloud !== "object") return;
+  const cloudOrder = dedupAccountOrder(cloud.accountOrder || []);
+  const cloudAdded = dedupAccountOrder(cloud.addedAccounts || []);
+  const cloudAt = Number(cloud.updatedAt) || 0;
+  const localDirty = localStorage.getItem(LS_ACCOUNT_PREFS_DIRTY) === "1";
+  const localAt = Number(localStorage.getItem(LS_ACCOUNT_PREFS_AT) || 0);
+  const alreadySynced = localStorage.getItem(LS_ACCOUNT_PREFS_SYNCED_URL) === state.url;
+  const cloudEmpty = cloudAt <= 0 && cloudOrder.length === 0 && cloudAdded.length === 0;
+
+  if (localDirty || (cloudEmpty && !alreadySynced && (savedAccountOrder().length > 0 || loadAddedAccounts().length > 0)) || (localAt > cloudAt && localAt > 0)) {
+    if (apiVersion >= 8) pushAccountPrefsToCloud(localDirty);
+    return;
+  }
+  if (cloudOrder.length > 0 || cloudAdded.length > 0) {
+    saveAddedAccounts(cloudAdded, { sync: false });
+    if (cloudOrder.length > 0) saveAccountOrder(cloudOrder, { sync: false });
+    try {
+      localStorage.removeItem(LS_ACCOUNT_PREFS_DIRTY);
+      if (cloudAt > 0) localStorage.setItem(LS_ACCOUNT_PREFS_AT, String(cloudAt));
+      if (apiVersion >= 8 && state.url) localStorage.setItem(LS_ACCOUNT_PREFS_SYNCED_URL, state.url);
+    } catch (e) { /* abaikan */ }
+  }
 }
 function sortAccounts(names) {
   const order = normalizedAccountOrder(names);
@@ -576,6 +657,7 @@ const api = {
   pushAllData: (payload) => callApi("pushAllData", payload),
   streakNoSpendToggle: (date, enabled) => localOr(() => callApi("streakNoSpendToggle", { date, enabled })),
   streakNoSpendSync: (dates, mode = "merge") => localOr(() => callApi("streakNoSpendSync", { dates, mode })),
+  accountPrefsSync: (accountPrefs, force = false) => localOr(() => callApi("accountPrefsSync", { accountPrefs, force })),
 };
 
 // ---------------- Data ----------------
@@ -792,6 +874,9 @@ function applyData(data) {
   state.bankDeposits = (data.bankDeposits || []).filter((x) => x && x.id && x.bankName && x.title).map(normalizeBankDeposit);
   if (Array.isArray(data.noSpendCheckIns)) {
     reconcileCloudNoSpend(data.noSpendCheckIns, Number(data.apiVersion) || 0);
+  }
+  if (data.accountPrefs && typeof data.accountPrefs === "object") {
+    reconcileCloudAccountPrefs(data.accountPrefs, Number(data.apiVersion) || 0);
   }
 }
 
@@ -1200,10 +1285,19 @@ function emptyState(emoji, text, actionHtml = "") {
   return `<div class="empty"><span class="empty-emoji" aria-hidden="true">${emoji}</span>${esc(text)}${actionHtml}</div>`;
 }
 
+function matchesAccountFilter(txAkun, filterAkun) {
+  if (!filterAkun) return true;
+  if (sameText(txAkun, filterAkun)) return true;
+  // Jika filter adalah nama bank/dompet induk (bukan sub-kantong spesifik), sertakan semua kantong/deposito di bawah bank tersebut
+  if (!String(filterAkun).includes(" · ")) {
+    return sameText(parentBankOf(txAkun), filterAkun);
+  }
+  return false;
+}
 function applyFilters(rows, f) {
   let out = rows;
   if (f.tipe) out = out.filter((t) => sameText(t.tipe, f.tipe));
-  if (f.akun) out = out.filter((t) => sameText(t.akun, f.akun) || sameText(parentBankOf(t.akun), f.akun));
+  if (f.akun) out = out.filter((t) => matchesAccountFilter(t.akun, f.akun));
   if (f.q) {
     const q = f.q.toLowerCase();
     out = out.filter((t) => [t.merchant, t.deskripsi, t.kategori, t.akun].join(" ").toLowerCase().includes(q));
@@ -1614,7 +1708,7 @@ function renderHome() {
   }
   const shown = rows.slice(0, HOME_LIST_LIMIT);
   list.innerHTML = shown.map(txRow).join("") + (rows.length > shown.length
-    ? `<button class="btn btn-ghost btn-block more-btn" type="button" data-goto="history">Lihat semua (${rows.length} transaksi)</button>`
+    ? `<button class="btn btn-ghost btn-block more-btn" type="button" data-action="home-see-all-history">Lihat semua (${rows.length} transaksi)</button>`
     : "");
 }
 
@@ -1696,14 +1790,11 @@ function renderAccounts() {
   const vaultMap = vaultMetaByBank();
   const el = document.getElementById("accounts");
   const openBtn = document.getElementById("openWalletsBtn");
-  const orderedAll = allAccountNames();
-  const nonZeroOrVault = sortAccounts(
-    orderedAll.filter((name) => Math.round(map[name] || 0) !== 0 || !!vaultMap[name.toLowerCase()])
-  );
-  const shown = nonZeroOrVault.length > 0 ? nonZeroOrVault : orderedAll;
+  // Tata letak tetap mengikuti urutan dompet user (termasuk yang bersaldo Rp 0 agar tidak berpindah-pindah)
+  const shown = sortAccounts(allAccountNames());
   const totalPos = shown.reduce((s, n) => s + Math.max(0, Number(map[n]) || 0), 0);
 
-  if (openBtn) openBtn.textContent = `Semua (${orderedAll.length}) ›`;
+  if (openBtn) openBtn.textContent = `Semua (${shown.length}) ›`;
 
   el.innerHTML = shown.map((name) => {
     const val = Number(map[name]) || 0;
@@ -1936,10 +2027,7 @@ function openWalletSheet(initialAccount = null) {
       openTxForm({ akun: b.dataset.wsAdd });
     }));
     body.querySelectorAll("[data-ws-hist]").forEach((b) => b.addEventListener("click", () => {
-      state.home.akun = b.dataset.wsHist;
-      closeSheet();
-      goTo("home");
-      renderHome();
+      openHistoryForAccount(b.dataset.wsHist);
     }));
     body.querySelectorAll("[data-ws-vault]").forEach((b) => b.addEventListener("click", () => {
       openBankVaultSheet(b.dataset.wsVault);
@@ -1982,22 +2070,61 @@ function openWalletOrderSheet() {
   openSheet("Atur Urutan Akun", "<div></div>", draw);
 }
 
+function openHistoryForAccount(akun) {
+  const clean = String(akun || "").trim();
+  state.hist.akun = clean;
+  state.hist.q = "";
+  state.hist.tipe = "";
+  const histSearch = document.getElementById("histSearch");
+  if (histSearch) histSearch.value = "";
+  // Jika bulan yang dipilih tidak punya transaksi dompet ini, lompat otomatis ke bulan terakhir dompet ini bertransaksi
+  if (clean) {
+    const curMatches = monthTx(state.month).some((t) => matchesAccountFilter(t.akun, clean));
+    if (!curMatches) {
+      const latestForAcct = sortTxDesc(state.transactions).find((t) => matchesAccountFilter(t.akun, clean));
+      if (latestForAcct) state.month = ymOf(latestForAcct.tanggal);
+    }
+  }
+  closeSheet();
+  goTo("history");
+}
+
 // ---------------- Riwayat ----------------
 function renderHistory() {
   const rowsMonth = monthTx(state.month);
-  const totals = monthTotals(state.month);
-  document.getElementById("histSummary").innerHTML = `
-    <div class="sum-card"><div class="lbl">Pemasukan</div><div class="val amt-in">${esc(fmtRp(totals.income))}</div></div>
-    <div class="sum-card"><div class="lbl">Pengeluaran</div><div class="val amt-out">${esc(fmtRp(totals.expense))}</div></div>
-    <div class="sum-card"><div class="lbl">Selisih</div><div class="val">${esc(fmtRp(totals.net))}</div></div>`;
-  renderTxFilterMenu("hist", state.hist, sortAccounts([...new Set(rowsMonth.map((t) => t.akun))]));
-
   const sort = state.hist.sort || "newest";
   const rows = sortTxRows(applyFilters(rowsMonth, state.hist), sort);
+  const activeWallet = state.hist.akun || "";
+  const summarySource = activeWallet ? rows : rowsMonth;
+  const nonTransfer = summarySource.filter((t) => !isTransfer(t));
+  const income = nonTransfer.filter(isIncome).reduce((s, t) => s + t.jumlah, 0);
+  const expense = nonTransfer.filter(isExpense).reduce((s, t) => s + t.jumlah, 0);
+  const net = income - expense;
+
+  const walletBannerHtml = activeWallet ? `
+    <div style="grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 13px;border-radius:14px;background:var(--primary-soft);border:1px solid color-mix(in srgb,var(--primary) 28%,transparent)">
+      <div style="display:flex;align-items:center;gap:8px;min-width:0">
+        ${accountLogoHtml(parentBankOf(activeWallet), 24)}
+        <span style="font-size:12.5px;font-weight:800;color:var(--on-primary-soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Riwayat khusus: ${esc(activeWallet)} (${rows.length})</span>
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm" style="padding:4px 10px;min-height:28px;font-size:11.5px;flex:none" data-tx-filter-reset="hist">Tampilkan Semua ✕</button>
+    </div>` : "";
+
+  document.getElementById("histSummary").innerHTML = `
+    ${walletBannerHtml}
+    <div class="sum-card"><div class="lbl">Pemasukan</div><div class="val amt-in">${esc(fmtRp(income))}</div></div>
+    <div class="sum-card"><div class="lbl">Pengeluaran</div><div class="val amt-out">${esc(fmtRp(expense))}</div></div>
+    <div class="sum-card"><div class="lbl">Selisih</div><div class="val">${esc(fmtRp(net))}</div></div>`;
+  const acctOptions = sortAccounts([...new Set([...rowsMonth.map((t) => t.akun), ...(activeWallet ? [activeWallet] : [])])]);
+  renderTxFilterMenu("hist", state.hist, acctOptions);
+
   const el = document.getElementById("histList");
   if (rows.length === 0) {
-    el.innerHTML = emptyState(rowsMonth.length === 0 ? "🗓️" : "🔎",
-      rowsMonth.length === 0 ? `Belum ada transaksi di ${monthLabel(state.month)}.` : "Tidak ada transaksi yang cocok.");
+    el.innerHTML = emptyState(rowsMonth.length === 0 && !activeWallet ? "🗓️" : "🔎",
+      activeWallet
+        ? `Belum ada transaksi ${activeWallet} di ${monthLabel(state.month)}.`
+        : (rowsMonth.length === 0 ? `Belum ada transaksi di ${monthLabel(state.month)}.` : "Tidak ada transaksi yang cocok."),
+      activeWallet ? `<br><button class="btn btn-soft btn-sm" type="button" data-tx-filter-reset="hist">Tampilkan Semua Dompet</button>` : "");
     return;
   }
   const isFlatAmountSort = sort === "amount_desc" || sort === "amount_asc";
@@ -7664,6 +7791,7 @@ function openConnectCloudSheet() {
             bankPockets: state.bankPockets,
             bankDeposits: state.bankDeposits,
             noSpendCheckIns: loadNoSpendDates(),
+            accountPrefs: currentAccountPrefsPayload(),
           });
           saveCache();
           closeSheet();
@@ -8326,6 +8454,10 @@ function bindEvents() {
       case "refresh": return loadAll();
       case "toggle-hide": return toggleHide();
       case "fullscreen": return toggleFullscreen();
+      case "home-see-all-history": {
+        if (state.home.akun) return openHistoryForAccount(state.home.akun);
+        return goTo("history");
+      }
       case "history-latest": {
         const last = latestTx();
         if (last) state.month = ymOf(last.tanggal);
@@ -8462,7 +8594,17 @@ function init() {
   updateOnline();
 
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
-    navigator.serviceWorker.register("sw.js").catch(() => { /* tanpa SW aplikasi tetap jalan */ });
+    navigator.serviceWorker.register("sw.js").then((reg) => {
+      reg.addEventListener("updatefound", () => {
+        const nw = reg.installing;
+        if (!nw) return;
+        nw.addEventListener("statechange", () => {
+          if (nw.state === "installed" && navigator.serviceWorker.controller) {
+            toast("✨ Versi Web Catalyst terbaru tersedia! Muat ulang halaman untuk memperbarui.");
+          }
+        });
+      });
+    }).catch(() => { /* tanpa SW aplikasi tetap jalan */ });
   }
 
   const saved = localStorage.getItem(LS_KEY);

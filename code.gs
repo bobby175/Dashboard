@@ -52,8 +52,9 @@ const DEPOSIT_SHEET = 'Deposito';
 const DEPOSIT_HEADERS = ['ID', 'Bank', 'Judul', 'RekeningSumber', 'Pokok', 'BungaPA', 'PajakPersen', 'TenorHari', 'TenorLabel', 'TglMulai', 'JatuhTempo', 'ModeRollover', 'Status', 'TotalBungaBersih', 'UpdatedAt'];
 
 const STREAK_NO_SPEND_PROP = 'STREAK_NO_SPEND_DATES';
+const ACCOUNT_PREFS_PROP = 'ACCOUNT_LAYOUT_PREFS';
 
-const CATALYST_API_VERSION = 7;
+const CATALYST_API_VERSION = 8;
 
 function doGet(e) {
   return jsonResponse({ ok: true, apiVersion: CATALYST_API_VERSION, message: 'Catalyst API is running' });
@@ -131,6 +132,7 @@ function doPost(e) {
         bankPockets: safeReadList(listPockets, 'bankPockets', warnings),
         bankDeposits: safeReadList(listDeposits, 'bankDeposits', warnings),
         noSpendCheckIns: safeReadList(listStreakNoSpendDates, 'noSpendCheckIns', warnings),
+        accountPrefs: safeReadAccountPrefs(warnings),
         warnings: warnings
       });
     }
@@ -252,6 +254,9 @@ function doPost(e) {
     }
     if (action === 'streakNoSpendSync') {
       return handleStreakNoSpendSync(body);
+    }
+    if (action === 'accountPrefsSync') {
+      return handleAccountPrefsSync(body);
     }
 
     // Endpoint MacroDroid HTTP POST (menerima notifikasi bank/e-wallet langsung ke Sheet)
@@ -1419,7 +1424,14 @@ function handlePushAllData(body) {
     bankDeposits: batchUpsertSheetRows(getOrCreateDepositSheet(), body.bankDeposits || [], depositRowOf, DEPOSIT_HEADERS.length, 1),
     noSpendCheckIns: Array.isArray(body.noSpendCheckIns) ? mergeStreakNoSpendDates(body.noSpendCheckIns).length : listStreakNoSpendDates().length
   };
-  return jsonResponse({ ok: true, apiVersion: CATALYST_API_VERSION, counts: counts, noSpendCheckIns: listStreakNoSpendDates() });
+  var savedAccountPrefs = body.accountPrefs ? saveAccountPrefs(body.accountPrefs, false) : readAccountPrefs();
+  return jsonResponse({
+    ok: true,
+    apiVersion: CATALYST_API_VERSION,
+    counts: counts,
+    noSpendCheckIns: listStreakNoSpendDates(),
+    accountPrefs: savedAccountPrefs
+  });
 }
 
 // =========================================================================
@@ -1486,6 +1498,97 @@ function handleStreakNoSpendSync(body) {
   var dates = Array.isArray(body.dates) ? body.dates : [];
   var updated = mode === 'replace' ? saveStreakNoSpendDates(dates) : mergeStreakNoSpendDates(dates);
   return jsonResponse({ ok: true, apiVersion: CATALYST_API_VERSION, noSpendCheckIns: updated });
+}
+
+// =========================================================================
+//  TATA LETAK DOMPET / AKUN - SINKRON 2 ARAH ANDROID <-> WEB
+// =========================================================================
+
+function sanitizeAccountNameList(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  var seen = {};
+  var out = [];
+  for (var i = 0; i < rawList.length; i++) {
+    var s = String(rawList[i] || '').trim().slice(0, 60);
+    if (!s) continue;
+    var key = s.toLowerCase();
+    if (!seen[key]) {
+      seen[key] = true;
+      out.push(s);
+    }
+  }
+  return out.slice(0, 120);
+}
+
+function sanitizeAccountGroupMap(rawMap) {
+  var out = {};
+  if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) return out;
+  var keys = Object.keys(rawMap);
+  for (var i = 0; i < keys.length && i < 120; i++) {
+    var k = String(keys[i] || '').trim().slice(0, 60);
+    var v = String(rawMap[keys[i]] || '').trim().toUpperCase().slice(0, 24);
+    if (k && v) out[k] = v;
+  }
+  return out;
+}
+
+function readAccountPrefs() {
+  var raw = String(PropertiesService.getScriptProperties().getProperty(ACCOUNT_PREFS_PROP) || '').trim();
+  if (!raw) {
+    return { accountOrder: [], addedAccounts: [], customAccountGroups: {}, updatedAt: 0 };
+  }
+  try {
+    var obj = JSON.parse(raw);
+    return {
+      accountOrder: sanitizeAccountNameList(obj.accountOrder),
+      addedAccounts: sanitizeAccountNameList(obj.addedAccounts),
+      customAccountGroups: sanitizeAccountGroupMap(obj.customAccountGroups),
+      updatedAt: Number(obj.updatedAt) || 0
+    };
+  } catch (e) {
+    return { accountOrder: [], addedAccounts: [], customAccountGroups: {}, updatedAt: 0 };
+  }
+}
+
+function safeReadAccountPrefs(warnings) {
+  try {
+    return readAccountPrefs();
+  } catch (err) {
+    if (warnings) warnings.accountPrefs = String(err);
+    return { accountOrder: [], addedAccounts: [], customAccountGroups: {}, updatedAt: 0 };
+  }
+}
+
+function saveAccountPrefs(incoming, forceOverwrite) {
+  var current = readAccountPrefs();
+  var incOrder = sanitizeAccountNameList(incoming && incoming.accountOrder);
+  var incAdded = sanitizeAccountNameList(incoming && incoming.addedAccounts);
+  var incGroups = sanitizeAccountGroupMap(incoming && incoming.customAccountGroups);
+  var incAt = Number(incoming && incoming.updatedAt) || Date.now();
+
+  if (!forceOverwrite && current.updatedAt > 0 && incAt < current.updatedAt) {
+    return current;
+  }
+  var next = {
+    accountOrder: incOrder.length > 0 ? incOrder : current.accountOrder,
+    addedAccounts: (incoming && Array.isArray(incoming.addedAccounts)) ? incAdded : current.addedAccounts,
+    customAccountGroups: (incoming && incoming.customAccountGroups && typeof incoming.customAccountGroups === 'object')
+      ? incGroups : current.customAccountGroups,
+    updatedAt: Math.max(incAt, current.updatedAt)
+  };
+  PropertiesService.getScriptProperties().setProperty(ACCOUNT_PREFS_PROP, JSON.stringify(next));
+  return next;
+}
+
+function handleAccountPrefsSync(body) {
+  var prefs = body.accountPrefs || {
+    accountOrder: body.accountOrder,
+    addedAccounts: body.addedAccounts,
+    customAccountGroups: body.customAccountGroups,
+    updatedAt: body.updatedAt
+  };
+  var saved = saveAccountPrefs(prefs, !!body.force);
+  return jsonResponse({ ok: true, apiVersion: CATALYST_API_VERSION, accountPrefs: saved });
 }
 
 function appendTransaction(tx) {
