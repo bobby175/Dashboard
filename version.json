@@ -1,7 +1,7 @@
 {
   "versionCode": 3,
   "versionName": "3.4.1",
-  "apkUrl": "https://bobby175.github.io/Dashboard/downloads/Catalyst-v3.4.1-release.apk",
+  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.4.1-release.apk",
   "releaseNotes": "Tata letak dompet tetap & sinkron 2 arah (HP & Web), filter riwayat khusus per dompet, serta notifikasi pembaruan otomatis.",
   "publishedAt": "2026-12-09"
 }
