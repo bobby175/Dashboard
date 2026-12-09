@@ -4,7 +4,7 @@
  * - Library CDN & Google Fonts: stale-while-revalidate (cepat & tetap jalan offline).
  * - Request ke Apps Script (data keuangan) TIDAK pernah di-cache oleh service worker.
  */
-const CACHE_VERSION = "catalyst-web-v3.3.0";
+const CACHE_VERSION = "catalyst-web-v3.4.9";
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const CDN_CACHE = `${CACHE_VERSION}-cdn`;
 
@@ -12,6 +12,7 @@ const SHELL_FILES = [
   "./",
   "./index.html",
   "./styles.css",
+  "./accounts_catalog.js",
   "./app.js",
   "./manifest.webmanifest",
   "./icons/icon.svg",
@@ -23,7 +24,13 @@ const SHELL_FILES = [
 ];
 
 const CDN_HOSTS = ["cdn.jsdelivr.net", "fonts.googleapis.com", "fonts.gstatic.com"];
-const NEVER_CACHE_HOSTS = ["script.google.com", "script.googleusercontent.com"];
+const NEVER_CACHE_HOSTS = [
+  "script.google.com",
+  "script.googleusercontent.com",
+  "generativelanguage.googleapis.com",
+  "api.coingecko.com",
+  "indodax.com",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -48,6 +55,7 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
 
   const url = new URL(req.url);
+  if (/\.apk($|\?)/i.test(url.pathname)) return;
   if (NEVER_CACHE_HOSTS.some((h) => url.hostname === h || url.hostname.endsWith("." + h))) return;
   if (url.hostname.endsWith("googleusercontent.com")) return;
 

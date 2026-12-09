@@ -11,11 +11,24 @@
  */
 "use strict";
 
-const APP_VERSION = "3.3.0";
+const APP_VERSION = "3.4.0";
+const APK_FILENAME = "Catalyst-v3.4.0-release.apk";
+const APK_SIZE_LABEL = "~38,6 MB";
+function apkDownloadUrl() {
+  return (typeof window !== "undefined" && window.CATALYST_APK_URL && String(window.CATALYST_APK_URL).trim())
+    ? String(window.CATALYST_APK_URL).trim()
+    : `./downloads/${APK_FILENAME}`;
+}
+function isAndroidDevice() {
+  const ua = (typeof navigator !== "undefined" && navigator.userAgent) ? navigator.userAgent : "";
+  if (/iPad|iPhone|iPod|Windows|Macintosh|Mac OS X/i.test(ua)) return false;
+  return /Android/i.test(ua);
+}
 
 const LS_KEY = "ck_dashboard_config_v1";
 const LS_HIDE = "ck_dashboard_hide";
 const LS_ACCOUNT_ORDER = "ck_dashboard_account_order";
+const LS_ADDED_ACCOUNTS = "ck_dashboard_added_accounts_v1";
 const LS_THEME = "ck_dashboard_theme";
 const LS_CACHE = "ck_dashboard_cache_v1";
 const LS_NOTIFY = "ck_dashboard_notify";
@@ -24,6 +37,38 @@ const LS_STATS_PREFS = "ck_dashboard_stats_prefs_v1";
 const LS_RECEPTION_MODE = "ck_dashboard_reception_mode";
 const LS_ENVELOPE_CFG = "ck_dashboard_envelope_cfg";
 const LS_GEMINI_KEY = "ck_dashboard_gemini_key";
+const LS_NO_SPEND = "ck_dashboard_no_spend_v1";
+const LS_NO_SPEND_PENDING = "ck_dashboard_no_spend_pending_v1";
+const LS_NO_SPEND_SYNCED_URL = "ck_dashboard_no_spend_synced_url_v1";
+
+function loadNoSpendDates() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(LS_NO_SPEND) || "[]");
+    if (Array.isArray(arr)) return [...new Set(arr.map((s) => String(s || "").trim()).filter((s) => /^\d{4}-\d{2}-\d{2}$/.test(s)))].sort();
+  } catch (e) { /* abaikan */ }
+  return [];
+}
+
+function saveNoSpendDates(arr) {
+  const clean = [...new Set((arr || []).filter((s) => /^\d{4}-\d{2}-\d{2}$/.test(s)))].sort().slice(-400);
+  try { localStorage.setItem(LS_NO_SPEND, JSON.stringify(clean)); } catch (e) { /* abaikan */ }
+  return clean;
+}
+
+function loadNoSpendPending() {
+  try {
+    const obj = JSON.parse(localStorage.getItem(LS_NO_SPEND_PENDING) || "{}");
+    if (obj && typeof obj === "object" && !Array.isArray(obj)) return obj;
+  } catch (e) { /* abaikan */ }
+  return {};
+}
+
+function saveNoSpendPending(map) {
+  try {
+    if (!map || Object.keys(map).length === 0) localStorage.removeItem(LS_NO_SPEND_PENDING);
+    else localStorage.setItem(LS_NO_SPEND_PENDING, JSON.stringify(map));
+  } catch (e) { /* abaikan */ }
+}
 
 function loadEnvelopeCfg() {
   try {
@@ -104,27 +149,15 @@ const CATEGORY_STYLES = {
   Piutang: { emoji: "🤝", c: "#047857", bg: "#D1FAE5" },
 };
 
-const DEFAULT_ACCOUNT_ORDER = ["Tunai", "DANA", "GoPay", "OVO", "ShopeePay", "BCA", "Mandiri", "BRI", "BNI", "Kartu Kredit", "Lainnya"];
-const ACCOUNT_STYLES = {
-  Tunai: { emoji: "💵", from: "#16A34A", to: "#15803D", c: "#15803D", bg: "#DCFCE7", group: "OTHER", catLabel: "Tunai" },
-  DANA: { emoji: "📱", from: "#3B82F6", to: "#1D4ED8", c: "#1D4ED8", bg: "#DBEAFE", group: "EWALLET", catLabel: "E-Wallet" },
-  GoPay: { emoji: "📱", from: "#06B6D4", to: "#0E7490", c: "#0E7490", bg: "#CFFAFE", group: "EWALLET", catLabel: "E-Wallet" },
-  OVO: { emoji: "📱", from: "#8B5CF6", to: "#6D28D9", c: "#6D28D9", bg: "#EDE9FE", group: "EWALLET", catLabel: "E-Wallet" },
-  ShopeePay: { emoji: "📱", from: "#F97316", to: "#C2410C", c: "#C2410C", bg: "#FFEDD5", group: "EWALLET", catLabel: "E-Wallet" },
-  BCA: { emoji: "🏦", from: "#2563EB", to: "#1E40AF", c: "#1E40AF", bg: "#DBEAFE", group: "BANK", catLabel: "Bank" },
-  Mandiri: { emoji: "🏦", from: "#14B8A6", to: "#0F766E", c: "#0F766E", bg: "#CCFBF1", group: "BANK", catLabel: "Bank" },
-  BRI: { emoji: "🏦", from: "#1E40AF", to: "#1E3A8A", c: "#1E3A8A", bg: "#DBEAFE", group: "BANK", catLabel: "Bank" },
-  BNI: { emoji: "🏦", from: "#F59E0B", to: "#B45309", c: "#B45309", bg: "#FEF3C7", group: "BANK", catLabel: "Bank" },
-  "Kartu Kredit": { emoji: "💳", from: "#F43F5E", to: "#BE123C", c: "#BE123C", bg: "#FFE4E6", group: "OTHER", catLabel: "Kartu" },
-  Lainnya: { emoji: "👛", from: "#64748B", to: "#334155", c: "#475569", bg: "#E2E8F0", group: "OTHER", catLabel: "Lainnya" },
-};
-const ACCOUNT_GROUP_META = {
-  BANK: { title: "Rekening Bank", tabLabel: "Bank" },
+const DEFAULT_ACCOUNT_ORDER = window.CatalystCatalog ? window.CatalystCatalog.DEFAULT_ORDER : ["Tunai", "DANA", "GoPay", "OVO", "ShopeePay", "BCA", "Mandiri", "BRI", "BNI", "Kartu Kredit", "Lainnya"];
+const ACCOUNT_GROUP_META = window.CatalystCatalog ? window.CatalystCatalog.ACCOUNT_GROUP_META : {
   EWALLET: { title: "E-Wallet", tabLabel: "E-Wallet" },
+  DIGITAL_BANK: { title: "Bank Digital", tabLabel: "Bank Digital" },
+  BANK: { title: "Bank Konvensional", tabLabel: "Bank" },
   OTHER: { title: "Tunai & Lainnya", tabLabel: "Tunai" },
 };
 // Akun tabungan goal memakai ikon toples tabungan (bukan celengan babi)
-const GOAL_ACCOUNT_STYLE = { emoji: "💰", svg: "i-jar", from: "#EC4899", to: "#A04FD6", c: "#C9367A", bg: "#FFE3F0", group: "OTHER", catLabel: "Tabungan" };
+const GOAL_ACCOUNT_STYLE = { emoji: "💰", svg: "i-jar", c: "#C9367A", bg: "#FFE3F0", group: "OTHER", catLabel: "Tabungan" };
 const JAR_ICON = `<svg class="art" aria-hidden="true"><use href="#i-jar"/></svg>`;
 
 const FREQ_LABEL = { DAILY: "Harian", WEEKLY: "Mingguan", MONTHLY: "Bulanan", YEARLY: "Tahunan" };
@@ -135,6 +168,9 @@ const PALETTE = ["#EC4899", "#8B5CF6", "#F59E0B", "#10B981", "#38BDF8", "#FB7185
 const state = {
   url: "",
   secret: "",
+  localMode: false,
+  regMode: "local",
+  regStep: "choose",
   telegram: null, // { token, chatId } dari file config (opsional)
   transactions: [],
   budgets: [],
@@ -144,6 +180,16 @@ const state = {
   debtPayments: [],
   envelopes: [],
   gifts: [],
+  crypto: [],
+  bankPockets: [],
+  bankDeposits: [],
+  vaultBank: "Krom Bank",
+  vaultTab: "pockets",
+  cryptoQuotes: {},
+  cryptoUsdIdr: 16200,
+  cryptoSource: "",
+  cryptoLastFetch: 0,
+  cryptoSearch: "",
   envTab: "in",
   envSort: "newest",
   envReplyFilter: "all",
@@ -163,8 +209,8 @@ const state = {
   receptionMode: localStorage.getItem(LS_RECEPTION_MODE) === "1",
   envCfg: loadEnvelopeCfg(),
   geminiKey: loadGeminiKey(),
-  home: { tipe: null, akun: null, q: "" },
-  hist: { tipe: null, akun: null, q: "" },
+  home: { tipe: null, akun: null, q: "", sort: "newest" },
+  hist: { tipe: null, akun: null, q: "", sort: "newest" },
   hide: localStorage.getItem(LS_HIDE) === "1",
   theme: localStorage.getItem(LS_THEME) || "system",
   notify: localStorage.getItem(LS_NOTIFY) !== "0",
@@ -253,6 +299,28 @@ function fmtRpRaw(n) {
   const neg = v < 0 ? "-" : "";
   return "Rp " + neg + Math.abs(Math.round(v)).toLocaleString("id-ID");
 }
+function fmtCryptoRp(n) {
+  const v = Number(n) || 0;
+  const neg = v < 0 ? "-" : "";
+  const a = Math.abs(v);
+  if (a === 0) return "Rp 0";
+  if (a >= 100) return "Rp " + neg + Math.round(a).toLocaleString("id-ID");
+  if (a >= 1) return "Rp " + neg + a.toFixed(2).replace(".", ",");
+  if (a >= 0.01) return "Rp " + neg + a.toFixed(3).replace(".", ",");
+  return "Rp " + neg + a.toFixed(5).replace(".", ",");
+}
+function fmtCryptoTickerPrice(n) {
+  const v = Number(n) || 0;
+  const a = Math.abs(v);
+  if (a >= 1e9) return "Rp " + (v / 1e9).toFixed(2).replace(".", ",") + "M";
+  if (a >= 1e7) return "Rp " + (v / 1e6).toFixed(1).replace(".", ",") + "jt";
+  if (a >= 1e6) return "Rp " + (v / 1e6).toFixed(2).replace(".", ",") + "jt";
+  if (a >= 1e4) return "Rp " + (v / 1e3).toFixed(1).replace(".", ",") + "rb";
+  if (a >= 100) return "Rp " + Math.round(v).toLocaleString("id-ID");
+  if (a >= 1) return "Rp " + v.toFixed(2).replace(".", ",");
+  if (a >= 0.01) return "Rp " + v.toFixed(3).replace(".", ",");
+  return "Rp " + v.toFixed(5).replace(".", ",");
+}
 function fmtRp(n) { return state.hide ? "Rp ••••••" : fmtRpRaw(n); }
 function shortRp(n) {
   const a = Math.abs(n);
@@ -285,10 +353,14 @@ function categoryStyle(name) {
   return CATEGORY_STYLES[key || "Lainnya"];
 }
 function accountStyle(name) {
-  const key = Object.keys(ACCOUNT_STYLES).find((k) => sameText(k, name));
-  if (key) return ACCOUNT_STYLES[key];
+  if (window.CatalystCatalog) return window.CatalystCatalog.findAccount(name);
   if (/^tabungan\b/i.test(name || "")) return GOAL_ACCOUNT_STYLE;
-  return ACCOUNT_STYLES.Lainnya;
+  return { name: name || "Lainnya", emoji: "💳", c: "#475569", tint: "#475569", bg: "#E2E8F0", group: "OTHER", catLabel: "Lainnya" };
+}
+function accountLogoHtml(name, sizePx = 36) {
+  if (window.CatalystCatalog) return window.CatalystCatalog.logoHtml(name, sizePx);
+  const s = accountStyle(name);
+  return `<span class="acct-logo-wrap" style="width:${sizePx}px;height:${sizePx}px;border-radius:10px;background:${s.bg};color:${s.tint || s.c}" aria-hidden="true">${s.svg ? JAR_ICON : esc(s.emoji || "💳")}</span>`;
 }
 function catVars(name) {
   const s = categoryStyle(name);
@@ -296,10 +368,51 @@ function catVars(name) {
 }
 function acctVars(name) {
   const s = accountStyle(name);
-  return `--ac:${s.c};--abg:${s.bg}`;
+  const color = s.tint || s.c || "#475569";
+  return `--ac:${color};--abg:${s.bg}`;
 }
 
-// ---------------- Urutan akun (lokal, sama seperti app) ----------------
+// ---------------- Dompet ditambahkan user & Urutan akun (sama seperti app Android) ----------------
+function loadAddedAccounts() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LS_ADDED_ACCOUNTS) || "null");
+    if (Array.isArray(raw)) return raw.map((x) => String(x || "").trim()).filter(Boolean);
+  } catch (e) { /* abaikan */ }
+  return [];
+}
+function saveAddedAccounts(list) {
+  const seen = new Map();
+  (list || []).forEach((n) => {
+    const clean = String(n || "").trim();
+    if (clean && !seen.has(clean.toLowerCase())) seen.set(clean.toLowerCase(), clean);
+  });
+  const out = [...seen.values()];
+  localStorage.setItem(LS_ADDED_ACCOUNTS, JSON.stringify(out));
+  return out;
+}
+function addAddedAccount(name) {
+  const clean = String(name || "").trim();
+  if (!clean) return loadAddedAccounts();
+  const s = accountStyle(clean);
+  const canonical = s && s.logoKey !== "custom" && !/^tabungan\b/i.test(clean) ? s.name : clean;
+  const cur = loadAddedAccounts();
+  if (!cur.some((x) => sameText(x, canonical))) cur.push(canonical);
+  return saveAddedAccounts(cur);
+}
+function toggleAddedAccount(name) {
+  const clean = String(name || "").trim();
+  if (!clean) return false;
+  const cur = loadAddedAccounts();
+  const idx = cur.findIndex((x) => sameText(x, clean));
+  if (idx >= 0) {
+    cur.splice(idx, 1);
+    saveAddedAccounts(cur);
+    return false;
+  }
+  cur.push(clean);
+  saveAddedAccounts(cur);
+  return true;
+}
 function savedAccountOrder() {
   try {
     const raw = JSON.parse(localStorage.getItem(LS_ACCOUNT_ORDER) || "[]");
@@ -323,12 +436,30 @@ function sortAccounts(names) {
     return ia - ib || a.localeCompare(b, "id-ID");
   });
 }
-/** Semua akun yang bisa dipilih di form: daftar bawaan + akun lain yang muncul di data. */
+/** Akun aktif milik user: daftar yang ditambahkan user + akun yang pernah dipakai di transaksi / goal / kantong bank. */
+function parentBankOf(accountName) {
+  const s = String(accountName || "").trim();
+  const idx = s.indexOf(" · ");
+  return idx > 0 ? s.slice(0, idx).trim() : s;
+}
+
 function allAccountNames() {
   const seen = new Map();
-  [...DEFAULT_ACCOUNT_ORDER, ...state.transactions.map((t) => t.akun), ...state.goals.map((g) => g.goalAkun)]
-    .filter((n) => n && String(n).trim())
-    .forEach((n) => { const k = n.trim().toLowerCase(); if (!seen.has(k)) seen.set(k, n.trim()); });
+  const added = loadAddedAccounts().map(parentBankOf);
+  const txAccounts = state.transactions.map((t) => parentBankOf(t.akun));
+  const goalAccounts = state.goals.map((g) => parentBankOf(g.goalAkun));
+  const vaultBanks = [
+    ...(state.bankPockets || []).filter((p) => p.active !== false).map((p) => p.bankName),
+    ...(state.bankDeposits || []).map((d) => d.bankName),
+  ];
+  const seed = [...added, ...txAccounts, ...goalAccounts, ...vaultBanks]
+    .filter((n) => n && String(n).trim());
+  if (seed.length === 0) seed.push("Tunai");
+  seed.forEach((n) => {
+    const clean = String(n).trim();
+    const k = clean.toLowerCase();
+    if (!seen.has(k)) seen.set(k, clean);
+  });
   return sortAccounts([...seen.values()]);
 }
 
@@ -378,8 +509,23 @@ async function callApi(action, extra = {}) {
   return callApiAt({ url: state.url, secret: state.secret }, action, extra);
 }
 
+function isLocalMode() {
+  return !!state.localMode && !state.url;
+}
+
 function ensureOnline() {
+  if (isLocalMode()) return;
   if (navigator.onLine === false) throw new Error("Kamu sedang offline. Sambungkan internet dulu untuk menyimpan.");
+}
+
+function localOr(fn) {
+  if (isLocalMode()) return Promise.resolve({ ok: true, local: true });
+  return fn();
+}
+
+function envOr(fn) {
+  if (!envelopeEndpoint().url) return Promise.resolve({ ok: true, local: true });
+  return fn();
 }
 
 /** Notifikasi Telegram: pakai bot dari file config kalau ada; kalau tidak, Apps Script memakai Script Properties. */
@@ -390,9 +536,10 @@ function notifyExtras() {
 }
 
 const api = {
-  saveTx: (tx) => callApi("save", { transaction: tx, ...notifyExtras() }),
-  updateTx: (tx) => callApi("update", { transaction: tx }),
+  saveTx: (tx) => localOr(() => callApi("save", { transaction: tx, ...notifyExtras() })),
+  updateTx: (tx) => localOr(() => callApi("update", { transaction: tx })),
   async deleteTx(id) {
+    if (isLocalMode()) return { ok: true, local: true };
     try {
       await callApi("delete", { id });
     } catch (e) {
@@ -400,23 +547,35 @@ const api = {
       throw e;
     }
   },
-  transfer: (t) => callApi("transfer", { transfer: t, ...notifyExtras() }),
-  budgetUpsert: (b) => callApi("budgetUpsert", { budget: b }),
-  budgetDelete: (id) => callApi("budgetDelete", { id }),
-  goalUpsert: (g) => callApi("goalUpsert", { goal: g }),
-  goalDelete: (id) => callApi("goalDelete", { id }),
-  recurringUpsert: (r) => callApi("recurringUpsert", { recurring: r }),
-  recurringDelete: (id) => callApi("recurringDelete", { id }),
-  debtUpsert: (d) => callApi("debtUpsert", { debt: d }),
-  debtDelete: (id) => callApi("debtDelete", { id }),
-  debtPaymentUpsert: (p) => callApi("debtPaymentUpsert", { payment: p }),
-  debtPaymentDelete: (id) => callApi("debtPaymentDelete", { id }),
-  envelopeUpsert: (e) => callApiAt(envelopeEndpoint(), "envelopeUpsert", { envelope: e }),
-  envelopeBatchUpsert: (envelopes) => callApiAt(envelopeEndpoint(), "envelopeBatchUpsert", { envelopes }),
-  envelopeDelete: (id) => callApiAt(envelopeEndpoint(), "envelopeDelete", { id }),
-  giftUpsert: (g) => callApiAt(envelopeEndpoint(), "giftUpsert", { gift: g }),
-  giftBatchUpsert: (gifts) => callApiAt(envelopeEndpoint(), "giftBatchUpsert", { gifts }),
-  giftDelete: (id) => callApiAt(envelopeEndpoint(), "giftDelete", { id }),
+  transfer: (t) => localOr(() => callApi("transfer", { transfer: t, ...notifyExtras() })),
+  budgetUpsert: (b) => localOr(() => callApi("budgetUpsert", { budget: b })),
+  budgetDelete: (id) => localOr(() => callApi("budgetDelete", { id })),
+  goalUpsert: (g) => localOr(() => callApi("goalUpsert", { goal: g })),
+  goalDelete: (id) => localOr(() => callApi("goalDelete", { id })),
+  recurringUpsert: (r) => localOr(() => callApi("recurringUpsert", { recurring: r })),
+  recurringDelete: (id) => localOr(() => callApi("recurringDelete", { id })),
+  debtUpsert: (d) => localOr(() => callApi("debtUpsert", { debt: d })),
+  debtDelete: (id) => localOr(() => callApi("debtDelete", { id })),
+  debtPaymentUpsert: (p) => localOr(() => callApi("debtPaymentUpsert", { payment: p })),
+  debtPaymentDelete: (id) => localOr(() => callApi("debtPaymentDelete", { id })),
+  envelopeUpsert: (e) => envOr(() => callApiAt(envelopeEndpoint(), "envelopeUpsert", { envelope: e })),
+  envelopeBatchUpsert: (envelopes) => envOr(() => callApiAt(envelopeEndpoint(), "envelopeBatchUpsert", { envelopes })),
+  envelopeDelete: (id) => envOr(() => callApiAt(envelopeEndpoint(), "envelopeDelete", { id })),
+  giftUpsert: (g) => envOr(() => callApiAt(envelopeEndpoint(), "giftUpsert", { gift: g })),
+  giftBatchUpsert: (gifts) => envOr(() => callApiAt(envelopeEndpoint(), "giftBatchUpsert", { gifts })),
+  giftDelete: (id) => envOr(() => callApiAt(envelopeEndpoint(), "giftDelete", { id })),
+  cryptoList: () => localOr(() => callApi("cryptoList")),
+  cryptoUpsert: (c) => localOr(() => callApi("cryptoUpsert", { crypto: c })),
+  cryptoDelete: (id) => localOr(() => callApi("cryptoDelete", { id })),
+  pocketList: () => localOr(() => callApi("pocketList")),
+  pocketUpsert: (p) => localOr(() => callApi("pocketUpsert", { pocket: p })),
+  pocketDelete: (id) => localOr(() => callApi("pocketDelete", { id })),
+  depositList: () => localOr(() => callApi("depositList")),
+  depositUpsert: (d) => localOr(() => callApi("depositUpsert", { deposit: d })),
+  depositDelete: (id) => localOr(() => callApi("depositDelete", { id })),
+  pushAllData: (payload) => callApi("pushAllData", payload),
+  streakNoSpendToggle: (date, enabled) => localOr(() => callApi("streakNoSpendToggle", { date, enabled })),
+  streakNoSpendSync: (dates, mode = "merge") => localOr(() => callApi("streakNoSpendSync", { dates, mode })),
 };
 
 // ---------------- Data ----------------
@@ -425,26 +584,34 @@ async function loadDashboardData() {
   const usesCustomEnv = !!(ep.url && (ep.url !== state.url || ep.secret !== state.secret));
   const fetchEnv = () => safe(() => callApiAt(ep, "envelopeList").then((r) => r.envelopes || []), []);
   const fetchGifts = () => safe(() => callApiAt(ep, "giftList").then((r) => r.gifts || []), []);
+  const fetchCrypto = () => safe(() => callApi("cryptoList").then((r) => r.crypto || []), []);
+  const fetchPockets = () => safe(() => callApi("pocketList").then((r) => r.bankPockets || []), []);
+  const fetchDeposits = () => safe(() => callApi("depositList").then((r) => r.bankDeposits || []), []);
 
   const combined = state.url ? await safe(() => callApi("dashboardData"), null) : null;
   if (combined) {
-    if (usesCustomEnv) {
-      const [envelopes, gifts] = await Promise.all([fetchEnv(), fetchGifts()]);
-      combined.envelopes = envelopes;
-      combined.gifts = gifts;
-    } else {
-      if (!Array.isArray(combined.envelopes)) combined.envelopes = await fetchEnv();
-      if (!Array.isArray(combined.gifts)) combined.gifts = await fetchGifts();
-    }
+    const missing = [];
+    if (!Array.isArray(combined.transactions)) missing.push(callApi("list").then((r) => { combined.transactions = r.transactions || []; }));
+    if (!Array.isArray(combined.budgets)) missing.push(safe(() => callApi("budgetList").then((r) => r.budgets || []), []).then((v) => { combined.budgets = v; }));
+    if (!Array.isArray(combined.goals)) missing.push(safe(() => callApi("goalList").then((r) => r.goals || []), []).then((v) => { combined.goals = v; }));
+    if (!Array.isArray(combined.recurring)) missing.push(safe(() => callApi("recurringList").then((r) => r.recurring || []), []).then((v) => { combined.recurring = v; }));
+    if (!Array.isArray(combined.debts)) missing.push(safe(() => callApi("debtList").then((r) => r.debts || []), []).then((v) => { combined.debts = v; }));
+    if (!Array.isArray(combined.debtPayments)) missing.push(safe(() => callApi("debtPaymentList").then((r) => r.payments || []), []).then((v) => { combined.debtPayments = v; }));
+    if (!Array.isArray(combined.crypto)) missing.push(fetchCrypto().then((v) => { combined.crypto = v; }));
+    if (!Array.isArray(combined.bankPockets)) combined.bankPockets = [];
+    if (!Array.isArray(combined.bankDeposits)) combined.bankDeposits = [];
+    if (usesCustomEnv || !Array.isArray(combined.envelopes)) missing.push(fetchEnv().then((v) => { combined.envelopes = v; }));
+    if (usesCustomEnv || !Array.isArray(combined.gifts)) missing.push(fetchGifts().then((v) => { combined.gifts = v; }));
+    if (missing.length) await Promise.all(missing);
     return combined;
   }
 
   if (!state.url) {
     const [envelopes, gifts] = await Promise.all([fetchEnv(), fetchGifts()]);
-    return { transactions: [], budgets: [], goals: [], recurring: [], debts: [], debtPayments: [], envelopes, gifts };
+    return { transactions: [], budgets: [], goals: [], recurring: [], debts: [], debtPayments: [], envelopes, gifts, crypto: [], bankPockets: [], bankDeposits: [] };
   }
 
-  const [tx, budgets, goals, recurring, debts, debtPayments, envelopes, gifts] = await Promise.all([
+  const [tx, budgets, goals, recurring, debts, debtPayments, envelopes, gifts, crypto, bankPockets, bankDeposits] = await Promise.all([
     callApi("list"),
     safe(() => callApi("budgetList").then((r) => r.budgets || []), []),
     safe(() => callApi("goalList").then((r) => r.goals || []), []),
@@ -453,8 +620,11 @@ async function loadDashboardData() {
     safe(() => callApi("debtPaymentList").then((r) => r.payments || []), []),
     fetchEnv(),
     fetchGifts(),
+    fetchCrypto(),
+    fetchPockets(),
+    fetchDeposits(),
   ]);
-  return { transactions: tx.transactions || [], budgets, goals, recurring, debts, debtPayments, envelopes, gifts };
+  return { transactions: tx.transactions || [], budgets, goals, recurring, debts, debtPayments, envelopes, gifts, crypto, bankPockets, bankDeposits };
 }
 
 async function safe(fn, fallback) {
@@ -462,9 +632,11 @@ async function safe(fn, fallback) {
 }
 
 function normalizeTx(t) {
+  const rawDate = String(t.tanggal || "").trim();
+  const safeDate = parseIso(rawDate) ? rawDate : (/^(null|undefined|nan|n\/a|-)$/i.test(rawDate) || !rawDate ? todayIso() : rawDate);
   return {
     id: String(t.id),
-    tanggal: String(t.tanggal || ""),
+    tanggal: safeDate,
     jam: String(t.jam || ""),
     tipe: String(t.tipe || ""),
     kategori: String(t.kategori || ""),
@@ -544,6 +716,68 @@ function normalizeGift(g) {
   };
 }
 
+function normalizeCrypto(c) {
+  return {
+    id: String(c.id),
+    coinId: String(c.coinId || "").trim().toLowerCase(),
+    symbol: String(c.symbol || "").trim().toUpperCase(),
+    name: String(c.name || "").trim(),
+    quantity: Number(c.quantity) || 0,
+    avgBuyPriceIdr: Number(c.avgBuyPriceIdr) || 0,
+    catatan: String(c.catatan || "").trim(),
+    alertHighIdr: Number(c.alertHighIdr) || 0,
+    alertLowIdr: Number(c.alertLowIdr) || 0,
+    alertEnabled: !!c.alertEnabled,
+  };
+}
+
+function normalizeBankPocket(p) {
+  const bankName = String(p.bankName || "").trim();
+  return {
+    id: String(p.id || "").trim(),
+    bankName,
+    name: String(p.name || "").trim(),
+    pocketType: String(p.pocketType || "CUSTOM").trim().toUpperCase(),
+    icon: String(p.icon || "💰"),
+    interestRatePa: Math.max(0, Number(p.interestRatePa) || 0),
+    taxRate: clamp(p.taxRate !== undefined && p.taxRate !== null ? Number(p.taxRate) : 20, 0, 100),
+    payoutDay: clamp(Math.round(Number(p.payoutDay) || 28), 1, 28),
+    autoPostInterest: p.autoPostInterest !== false,
+    lastInterestMonth: String(p.lastInterestMonth || "").trim(),
+    autoTransferEnabled: !!p.autoTransferEnabled,
+    autoTransferAmount: Math.max(0, Number(p.autoTransferAmount) || 0),
+    autoTransferDay: clamp(Math.round(Number(p.autoTransferDay) || 1), 1, 28),
+    autoTransferSourceAccount: String(p.autoTransferSourceAccount || bankName).trim() || bankName,
+    lastAutoTransferMonth: String(p.lastAutoTransferMonth || "").trim(),
+    targetAmount: Math.max(0, Number(p.targetAmount) || 0),
+    autoRouteCashback: !!p.autoRouteCashback,
+    active: p.active !== false,
+  };
+}
+
+function normalizeBankDeposit(d) {
+  const bankName = String(d.bankName || "").trim();
+  const tenorDays = Math.max(1, Math.round(Number(d.tenorDays) || 90));
+  const startDate = parseIso(d.startDate) ? d.startDate : todayIso();
+  const maturityDate = parseIso(d.maturityDate) ? d.maturityDate : addDaysIso(startDate, tenorDays);
+  return {
+    id: String(d.id || "").trim(),
+    bankName,
+    title: String(d.title || "").trim(),
+    sourceAccount: String(d.sourceAccount || bankName).trim() || bankName,
+    principal: Math.max(0, Number(d.principal) || 0),
+    interestRatePa: Math.max(0, Number(d.interestRatePa) || 0),
+    taxRate: clamp(d.taxRate !== undefined && d.taxRate !== null ? Number(d.taxRate) : 20, 0, 100),
+    tenorDays,
+    tenorLabel: String(d.tenorLabel || `${tenorDays} Hari`).trim(),
+    startDate,
+    maturityDate,
+    rolloverMode: String(d.rolloverMode || "LIQUIDATE").trim().toUpperCase(),
+    status: String(d.status || "ACTIVE").trim().toUpperCase(),
+    earnedInterestNet: Math.max(0, Number(d.earnedInterestNet) || 0),
+  };
+}
+
 function applyData(data) {
   state.transactions = (data.transactions || []).filter((t) => t && t.id).map(normalizeTx);
   state.budgets = (data.budgets || []).filter((b) => b && b.id);
@@ -553,6 +787,70 @@ function applyData(data) {
   state.debtPayments = (data.debtPayments || []).filter((p) => p && p.id && p.debtId).map(normalizeDebtPayment);
   state.envelopes = (data.envelopes || []).filter((x) => x && x.id && x.personName).map(normalizeEnvelope);
   state.gifts = (data.gifts || []).filter((x) => x && x.id && x.recipientName).map(normalizeGift);
+  state.crypto = (data.crypto || []).filter((x) => x && x.id && x.coinId).map(normalizeCrypto);
+  state.bankPockets = (data.bankPockets || []).filter((x) => x && x.id && x.bankName && x.name).map(normalizeBankPocket);
+  state.bankDeposits = (data.bankDeposits || []).filter((x) => x && x.id && x.bankName && x.title).map(normalizeBankDeposit);
+  if (Array.isArray(data.noSpendCheckIns)) {
+    reconcileCloudNoSpend(data.noSpendCheckIns, Number(data.apiVersion) || 0);
+  }
+}
+
+let noSpendSyncInFlight = false;
+function reconcileCloudNoSpend(cloudDates, apiVersion) {
+  const cleanCloud = [...new Set((cloudDates || []).map((s) => String(s || "").trim().slice(0, 10)).filter((s) => /^\d{4}-\d{2}-\d{2}$/.test(s)))].sort();
+  const pending = loadNoSpendPending();
+  const pendingKeys = Object.keys(pending).filter((k) => /^\d{4}-\d{2}-\d{2}$/.test(k));
+  const localDates = loadNoSpendDates();
+  const alreadyMigrated = localStorage.getItem(LS_NO_SPEND_SYNCED_URL) === state.url;
+
+  if (pendingKeys.length > 0) {
+    const mergedSet = new Set(cleanCloud);
+    for (const k of pendingKeys) {
+      if (pending[k]) mergedSet.add(k);
+      else mergedSet.delete(k);
+    }
+    const merged = saveNoSpendDates([...mergedSet]);
+    if (apiVersion >= 7 && state.url && !isLocalMode() && !noSpendSyncInFlight) {
+      noSpendSyncInFlight = true;
+      api.streakNoSpendSync(merged, "replace")
+        .then((res) => {
+          if (res && Array.isArray(res.noSpendCheckIns)) {
+            saveNoSpendDates(res.noSpendCheckIns);
+            saveNoSpendPending({});
+            try { localStorage.setItem(LS_NO_SPEND_SYNCED_URL, state.url); } catch (e) { /* abaikan */ }
+            renderHeroStreak();
+          }
+        })
+        .catch(() => { /* coba lagi di sinkron berikutnya */ })
+        .finally(() => { noSpendSyncInFlight = false; });
+    }
+    return;
+  }
+
+  // Migrasi pertama kali ke backend v7: gabungkan check-in lokal lama ke cloud agar tidak hilang
+  const hasUnsyncedLocal = !alreadyMigrated && localDates.some((d) => !cleanCloud.includes(d));
+  if (hasUnsyncedLocal) {
+    const merged = saveNoSpendDates([...cleanCloud, ...localDates]);
+    if (apiVersion >= 7 && state.url && !isLocalMode() && !noSpendSyncInFlight) {
+      noSpendSyncInFlight = true;
+      api.streakNoSpendSync(merged, "merge")
+        .then((res) => {
+          if (res && Array.isArray(res.noSpendCheckIns)) {
+            saveNoSpendDates(res.noSpendCheckIns);
+            try { localStorage.setItem(LS_NO_SPEND_SYNCED_URL, state.url); } catch (e) { /* abaikan */ }
+            renderHeroStreak();
+          }
+        })
+        .catch(() => { /* abaikan */ })
+        .finally(() => { noSpendSyncInFlight = false; });
+    }
+    return;
+  }
+
+  saveNoSpendDates(cleanCloud);
+  if (apiVersion >= 7 && state.url) {
+    try { localStorage.setItem(LS_NO_SPEND_SYNCED_URL, state.url); } catch (e) { /* abaikan */ }
+  }
 }
 
 function saveCache() {
@@ -561,6 +859,7 @@ function saveCache() {
       v: 2, at: Date.now(), url: state.url, envUrl: state.envCfg ? state.envCfg.url : "",
       transactions: state.transactions, budgets: state.budgets, goals: state.goals, recurring: state.recurring,
       debts: state.debts, debtPayments: state.debtPayments, envelopes: state.envelopes, gifts: state.gifts,
+      crypto: state.crypto, bankPockets: state.bankPockets, bankDeposits: state.bankDeposits,
     }));
   } catch (e) { /* kuota penuh → abaikan, data tetap ada di memori */ }
 }
@@ -578,6 +877,14 @@ let localRev = 0;
 let reloadQueued = false;
 
 async function loadAll({ silent = false } = {}) {
+  const hasCustomEnv = !!(state.envCfg && state.envCfg.url && state.envCfg.secret);
+  if (isLocalMode() && !hasCustomEnv) {
+    saveCache();
+    render();
+    setStatus("Mode Lokal · Tersimpan di browser");
+    if (!silent) toast("Mode Database Lokal aktif — data tersimpan di browser ini 📱");
+    return;
+  }
   if (state.loading) { reloadQueued = true; return; }
   state.loading = true;
   setSyncing(true);
@@ -590,11 +897,19 @@ async function loadAll({ silent = false } = {}) {
       reloadQueued = true;
       return;
     }
-    applyData(data);
+    if (isLocalMode() && hasCustomEnv) {
+      // Mode Lokal keuangan + Google Sheet khusus Resepsi → hanya sinkron amplop & kado, jangan timpa data lokal keuangan.
+      state.envelopes = (data.envelopes || []).filter((x) => x && x.id && x.personName).map(normalizeEnvelope);
+      state.gifts = (data.gifts || []).filter((x) => x && x.id && x.recipientName).map(normalizeGift);
+    } else {
+      applyData(data);
+    }
     state.loadedAt = Date.now();
     saveCache();
     render();
-    setStatus("Tersinkron • " + new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }));
+    setStatus(isLocalMode()
+      ? "Mode Lokal · Resepsi tersinkron"
+      : "Tersinkron • " + new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }));
   } catch (e) {
     setStatus("Gagal sinkron: " + e.message);
     if (!silent) toast(e.message, "error");
@@ -611,6 +926,7 @@ async function loadAll({ silent = false } = {}) {
 
 /** Setelah menyimpan, tarik ulang data diam-diam supaya sama persis dengan Sheet. */
 function scheduleRefresh() {
+  if (isLocalMode() && !(state.envCfg && state.envCfg.url)) return;
   clearTimeout(refreshTimer);
   refreshTimer = setTimeout(() => loadAll({ silent: true }), 1500);
 }
@@ -641,6 +957,65 @@ function accountBalances() {
     map[akun] = (map[akun] || 0) + delta;
   }
   return map;
+}
+function rolledAccountBalances() {
+  const raw = accountBalances();
+  const rolled = {};
+  for (const [akun, val] of Object.entries(raw)) {
+    const parent = parentBankOf(akun);
+    rolled[parent] = (rolled[parent] || 0) + val;
+  }
+  return rolled;
+}
+function pocketAccountName(p) {
+  return String(p.pocketType || "").toUpperCase() === "MAIN" ? p.bankName : `${p.bankName} · ${p.name}`;
+}
+function depositAccountName(d) {
+  return `${d.bankName} · Dep. ${String(d.title || "").trim().slice(0, 28)}`;
+}
+function estimateMonthlyInterest(balance, ratePa, taxRate = 20, days = 30) {
+  if (!(balance > 0) || !(ratePa > 0) || !(days > 0)) return { gross: 0, tax: 0, net: 0 };
+  const gross = balance * (ratePa / 100) * (days / 365);
+  const tax = gross * (clamp(taxRate, 0, 100) / 100);
+  const net = Math.max(0, gross - tax);
+  return { gross: Math.round(gross), tax: Math.round(tax), net: Math.round(net) };
+}
+function calculateDepositYieldWeb(d) {
+  const principal = Math.max(0, Number(d.principal) || 0);
+  const days = Math.max(1, Number(d.tenorDays) || 90);
+  const rate = Math.max(0, Number(d.interestRatePa) || 0);
+  const taxRate = clamp(d.taxRate !== undefined ? Number(d.taxRate) : 20, 0, 100);
+  const gross = Math.round(principal * (rate / 100) * (days / 365));
+  const tax = Math.round(gross * (taxRate / 100));
+  const net = Math.max(0, gross - tax);
+  const startMs = Date.parse(`${d.startDate}T00:00:00Z`) || Date.now();
+  const matMs = Date.parse(`${d.maturityDate}T00:00:00Z`) || (startMs + days * 86400000);
+  const todayMs = Date.parse(`${todayIso()}T00:00:00Z`) || startMs;
+  const span = Math.max(86400000, matMs - startMs);
+  const progress = clamp((todayMs - startMs) / span, 0, 1);
+  const daysRemaining = Math.max(0, Math.ceil((matMs - todayMs) / 86400000));
+  return { principal, gross, tax, net, total: principal + net, progress, daysRemaining, isDue: todayIso() >= d.maturityDate };
+}
+function vaultMetaByBank() {
+  const map = {};
+  (state.bankPockets || []).filter((p) => p.active !== false).forEach((p) => {
+    const k = p.bankName.toLowerCase();
+    if (!map[k]) map[k] = { bankName: p.bankName, pockets: 0, deposits: 0 };
+    map[k].pockets += 1;
+  });
+  (state.bankDeposits || []).filter((d) => d.status === "ACTIVE").forEach((d) => {
+    const k = d.bankName.toLowerCase();
+    if (!map[k]) map[k] = { bankName: d.bankName, pockets: 0, deposits: 0 };
+    map[k].deposits += 1;
+  });
+  return map;
+}
+function vaultBadgeText(meta) {
+  if (!meta) return "";
+  const parts = [];
+  if (meta.pockets > 0) parts.push(`${meta.pockets} Kantong`);
+  if (meta.deposits > 0) parts.push(`${meta.deposits} Dep`);
+  return parts.join(" · ");
 }
 function balanceOf(akun) {
   const map = accountBalances();
@@ -789,6 +1164,10 @@ function renderPage(page) {
   else if (page === "history") renderHistory();
   else if (page === "stats") renderStats();
   else if (page === "money") renderMoney();
+  else if (page === "crypto") {
+    renderCrypto();
+    if (Date.now() - state.cryptoLastFetch > 90000) fetchCryptoMarketQuotes().catch(() => {});
+  }
   else if (page === "envelopes") renderEnvelopes();
   else if (page === "settings") renderSettings();
   document.querySelectorAll("[data-month-label]").forEach((el) => { el.textContent = monthLabel(state.month); });
@@ -824,7 +1203,7 @@ function emptyState(emoji, text, actionHtml = "") {
 function applyFilters(rows, f) {
   let out = rows;
   if (f.tipe) out = out.filter((t) => sameText(t.tipe, f.tipe));
-  if (f.akun) out = out.filter((t) => sameText(t.akun, f.akun));
+  if (f.akun) out = out.filter((t) => sameText(t.akun, f.akun) || sameText(parentBankOf(t.akun), f.akun));
   if (f.q) {
     const q = f.q.toLowerCase();
     out = out.filter((t) => [t.merchant, t.deskripsi, t.kategori, t.akun].join(" ").toLowerCase().includes(q));
@@ -832,30 +1211,375 @@ function applyFilters(rows, f) {
   return out;
 }
 
-function renderFilterChips(elId, f, accountNames) {
-  const el = document.getElementById(elId);
-  const chips = [
-    { kind: "tipe", value: "Pemasukan", label: "🔺 Pemasukan" },
-    { kind: "tipe", value: "Pengeluaran", label: "🔻 Pengeluaran" },
-    ...accountNames.map((a) => ({ kind: "akun", value: a, label: a })),
-  ];
-  el.innerHTML = chips.map((c) => {
-    const active = c.kind === "tipe" ? f.tipe === c.value : sameText(f.akun, c.value);
-    return `<button class="chip ${active ? "active" : ""}" type="button" data-filter-kind="${c.kind}" data-filter-value="${esc(c.value)}">${esc(c.label)}</button>`;
+const TX_SORT_LABELS = {
+  newest: "Terbaru",
+  oldest: "Terlama",
+  amount_desc: "Nominal Terbesar",
+  amount_asc: "Nominal Terkecil",
+};
+
+function sortTxRows(rows, sort = "newest") {
+  const copy = rows.slice();
+  if (sort === "oldest") {
+    return copy.sort((a, b) => (a.tanggal + (a.jam || "")).localeCompare(b.tanggal + (b.jam || "")));
+  }
+  if (sort === "amount_desc") {
+    return copy.sort((a, b) => (b.jumlah - a.jumlah) || (b.tanggal + (b.jam || "")).localeCompare(a.tanggal + (a.jam || "")));
+  }
+  if (sort === "amount_asc") {
+    return copy.sort((a, b) => (a.jumlah - b.jumlah) || (b.tanggal + (b.jam || "")).localeCompare(a.tanggal + (a.jam || "")));
+  }
+  return sortTxDesc(copy);
+}
+
+function renderTxFilterMenu(scopeName, f, accountNames) {
+  const prefix = scopeName === "hist" ? "hist" : "home";
+  const btn = document.getElementById(`${prefix}FilterBtn`);
+  const dot = document.getElementById(`${prefix}FilterDot`);
+  const menu = document.getElementById(`${prefix}FilterMenu`);
+  const meta = document.getElementById(`${prefix}FilterMeta`);
+  const sort = f.sort || "newest";
+  const hasActiveOpt = !!f.tipe || !!f.akun || sort !== "newest";
+  if (btn) btn.classList.toggle("filtered", hasActiveOpt);
+  if (dot) {
+    dot.classList.toggle("hidden", !hasActiveOpt);
+    dot.style.background = sameText(f.tipe, "Pemasukan")
+      ? "#10B981"
+      : sameText(f.tipe, "Pengeluaran")
+        ? "#F43F5E"
+        : "var(--primary)";
+  }
+  if (meta) {
+    if (hasActiveOpt) {
+      const tags = [
+        f.tipe || null,
+        f.akun || null,
+        sort !== "newest" ? (TX_SORT_LABELS[sort] || sort) : null,
+      ].filter(Boolean);
+      meta.classList.remove("hidden");
+      meta.innerHTML = `<span>${esc(tags.join(" · "))}</span><button type="button" class="tx-filter-reset" data-tx-filter-reset="${scopeName}">Reset</button>`;
+    } else {
+      meta.classList.add("hidden");
+      meta.innerHTML = "";
+    }
+  }
+  if (!menu) return;
+  const sortItems = Object.entries(TX_SORT_LABELS).map(([val, lbl]) => {
+    const active = sort === val;
+    return `<button class="env-sort-item ${active ? "active" : ""}" type="button" data-tx-filter-scope="${scopeName}" data-tx-filter-kind="sort" data-tx-filter-value="${val}"><span class="chk">${active ? "✓" : ""}</span>${esc(lbl)}</button>`;
   }).join("");
+  const tipeItems = [
+    { v: "", lbl: "Semua", dotCls: "" },
+    { v: "Pemasukan", lbl: "Pemasukan", dotCls: "sdot-green" },
+    { v: "Pengeluaran", lbl: "Pengeluaran", dotCls: "sdot-rose" },
+  ].map((t) => {
+    const active = (!f.tipe && !t.v) || (t.v && sameText(f.tipe, t.v));
+    return `<button class="env-sort-item ${active ? "active" : ""}" type="button" data-tx-filter-scope="${scopeName}" data-tx-filter-kind="tipe" data-tx-filter-value="${esc(t.v)}"><span class="chk">${active ? "✓" : ""}</span>${t.dotCls ? `<i class="sdot ${t.dotCls}"></i>` : ""}${esc(t.lbl)}</button>`;
+  }).join("");
+  const uniqueAccts = [...new Set(accountNames)];
+  const akunItems = uniqueAccts.length ? `
+    <div class="env-sort-sep"></div>
+    <div class="env-sort-head">Dompet &amp; Akun</div>
+    <button class="env-sort-item ${!f.akun ? "active" : ""}" type="button" data-tx-filter-scope="${scopeName}" data-tx-filter-kind="akun" data-tx-filter-value=""><span class="chk">${!f.akun ? "✓" : ""}</span>Semua Akun</button>
+    ${uniqueAccts.map((a) => {
+      const active = sameText(f.akun, a);
+      return `<button class="env-sort-item ${active ? "active" : ""}" type="button" data-tx-filter-scope="${scopeName}" data-tx-filter-kind="akun" data-tx-filter-value="${esc(a)}"><span class="chk">${active ? "✓" : ""}</span>${esc(a)}</button>`;
+    }).join("")}
+  ` : "";
+  const resetItem = (hasActiveOpt || f.q) ? `
+    <div class="env-sort-sep"></div>
+    <button class="env-sort-item" type="button" data-tx-filter-reset="${scopeName}" style="color:#F43F5E"><span class="chk">✕</span>Reset Filter</button>
+  ` : "";
+  menu.innerHTML = `
+    <div class="env-sort-head">Urutkan</div>
+    ${sortItems}
+    <div class="env-sort-sep"></div>
+    <div class="env-sort-head">Tipe Transaksi</div>
+    ${tipeItems}
+    ${akunItems}
+    ${resetItem}
+  `;
 }
 
 // ---------------- Home ----------------
 function latestTx() { return sortTxDesc(state.transactions)[0] || null; }
 
+// ---------------- Api Streak Rajin Mencatat (gaya TikTok) ----------------
+const STREAK_TIERS = [
+  { id: "spark", title: "Percikan Awal", level: 1, minDays: 0, next: 3, accent: "#D97706", outer: ["#FCD34D", "#F59E0B"], inner: ["#FFFBEB", "#FDE68A"] },
+  { id: "orange", title: "Api Oranye", level: 2, minDays: 3, next: 10, accent: "#EA580C", outer: ["#FFB703", "#FF5400"], inner: ["#FFF3B0", "#FF9E00"] },
+  { id: "berry", title: "Api Berry", level: 3, minDays: 10, next: 30, accent: "#D63F86", outer: ["#FF6B8B", "#D63F86"], inner: ["#FFE57F", "#FF6B6B"] },
+  { id: "purple", title: "Api Ungu", level: 4, minDays: 30, next: 100, accent: "#8B5CF6", outer: ["#38BDF8", "#8B5CF6", "#EC4899"], inner: ["#E0F2FE", "#C084FC"] },
+  { id: "rainbow", title: "Api Pelangi", level: 5, minDays: 100, next: null, accent: "#9333EA", outer: ["#FFD166", "#FF4D8D", "#8B5CF6", "#10B981"], inner: ["#FFFFFF", "#FFE57F"] },
+];
+
+function streakTierForDays(days) {
+  if (days >= 100) return STREAK_TIERS[4];
+  if (days >= 30) return STREAK_TIERS[3];
+  if (days >= 10) return STREAK_TIERS[2];
+  if (days >= 3) return STREAK_TIERS[1];
+  return STREAK_TIERS[0];
+}
+
+function isoToEpochDay(iso) {
+  const p = parseIso(iso);
+  if (!p) return null;
+  return Math.floor(Date.UTC(p.y, p.m - 1, p.d) / 86400000);
+}
+
+function epochDayToIso(epochDay) {
+  const dt = new Date(epochDay * 86400000);
+  return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
+}
+
+function flameSvg(tier, size = 20, dimmed = false) {
+  const t = typeof tier === "string" ? (STREAK_TIERS.find((x) => x.id === tier) || STREAK_TIERS[0]) : tier;
+  const uid = `${t.id}_${size}_${dimmed ? "d" : "a"}_${Math.random().toString(36).slice(2, 6)}`;
+  const outerCols = dimmed ? ["#FBBF24", "#D97706"] : t.outer;
+  const innerCols = dimmed ? ["#FEF3C7", "#FDE68A"] : t.inner;
+  const stops = (cols) => cols.map((c, i) => `<stop offset="${Math.round((i / Math.max(1, cols.length - 1)) * 100)}%" stop-color="${c}"/>`).join("");
+  return `<svg width="${size}" height="${size}" viewBox="0 0 100 100" aria-hidden="true" style="display:block;flex:none;opacity:${dimmed ? 0.78 : 1}">
+    <defs>
+      <linearGradient id="fo_${uid}" x1="0" y1="0" x2="0" y2="1">${stops(outerCols)}</linearGradient>
+      <linearGradient id="fi_${uid}" x1="0" y1="0" x2="0" y2="1">${stops(innerCols)}</linearGradient>
+    </defs>
+    <path d="M50 4 C56 22 77 30 84 50 C90 72 74 95 50 96 C25 95 11 74 16 52 C19 38 29 30 32 22 C34 32 38 35 42 32 C44 20 45 11 50 4 Z" fill="url(#fo_${uid})"/>
+    <path d="M51 40 C62 52 70 64 67 77 C64 88 57 92 50 92 C41 92 33 84 34 73 C35 60 45 52 51 40 Z" fill="url(#fi_${uid})"/>
+  </svg>`;
+}
+
+function computeStreakStats() {
+  const today = todayIso();
+  const todayEpoch = isoToEpochDay(today);
+  const noSpendList = loadNoSpendDates();
+  const txDays = new Set();
+  state.transactions.forEach((t) => {
+    const d = isoToEpochDay(t.tanggal);
+    if (d !== null && d <= todayEpoch) txDays.add(d);
+  });
+  const noSpendDays = new Set();
+  noSpendList.forEach((s) => {
+    const d = isoToEpochDay(s);
+    if (d !== null && d <= todayEpoch) noSpendDays.add(d);
+  });
+  const activeDays = new Set([...txDays, ...noSpendDays]);
+  const sorted = [...activeDays].sort((a, b) => a - b);
+
+  let streak = 0, bestStreak = 0, shields = 0, prevDay = null;
+  const frozenDays = new Set();
+  for (const day of sorted) {
+    if (prevDay === null) {
+      streak = 1;
+    } else {
+      const gap = day - prevDay;
+      if (gap === 1) {
+        streak += 1;
+      } else if (gap === 2 && shields > 0) {
+        shields -= 1;
+        frozenDays.add(prevDay + 1);
+        streak += 1;
+      } else {
+        streak = 1;
+        shields = 0;
+      }
+    }
+    if (streak % 7 === 0 && shields < 2) shields += 1;
+    if (streak > bestStreak) bestStreak = streak;
+    prevDay = day;
+  }
+
+  const loggedToday = activeDays.has(todayEpoch);
+  const checkedInNoSpendToday = noSpendDays.has(todayEpoch);
+  let currentStreak = 0, isAtRisk = false, shieldProtectingYesterday = false, shieldsAvailable = 0;
+  if (prevDay !== null) {
+    const gapToToday = todayEpoch - prevDay;
+    if (gapToToday === 0) {
+      currentStreak = streak; shieldsAvailable = shields;
+    } else if (gapToToday === 1) {
+      currentStreak = streak; isAtRisk = true; shieldsAvailable = shields;
+    } else if (gapToToday === 2 && shields > 0) {
+      currentStreak = streak; isAtRisk = true; shieldProtectingYesterday = true;
+      frozenDays.add(todayEpoch - 1); shieldsAvailable = shields;
+    }
+  }
+
+  const dowMon0 = (((todayEpoch + 3) % 7) + 7) % 7;
+  const mondayEpoch = todayEpoch - dowMon0;
+  const labels = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
+  const weekDays = labels.map((label, i) => {
+    const d = mondayEpoch + i;
+    const isToday = d === todayEpoch;
+    let st = "future";
+    if (activeDays.has(d)) st = "active";
+    else if (frozenDays.has(d)) st = "frozen";
+    else if (isToday) st = "pending";
+    else if (d < todayEpoch) st = "missed";
+    return { label, iso: epochDayToIso(d), state: st, isToday };
+  });
+
+  const badges = [
+    { label: "3 Hari", emoji: "🔥", unlocked: bestStreak >= 3 },
+    { label: "7 Hari", emoji: "⚡", unlocked: bestStreak >= 7 },
+    { label: "14 Hari", emoji: "🩷", unlocked: bestStreak >= 14 },
+    { label: "30 Hari", emoji: "💜", unlocked: bestStreak >= 30 },
+    { label: "100 Hari", emoji: "🌈", unlocked: bestStreak >= 100 },
+    { label: "Hari Hemat", emoji: "💚", unlocked: noSpendDays.size > 0 },
+  ];
+
+  return {
+    currentStreak, bestStreak, tier: streakTierForDays(currentStreak),
+    loggedToday, checkedInNoSpendToday, isAtRisk, shieldProtectingYesterday,
+    shieldsAvailable, weekDays, badges,
+  };
+}
+
+function renderHeroStreak() {
+  const btn = document.getElementById("streakBtn");
+  if (!btn) return;
+  const s = computeStreakStats();
+  const atRisk = s.isAtRisk && !s.loggedToday && s.currentStreak > 0;
+  btn.classList.toggle("at-risk", atRisk);
+  btn.innerHTML = `${flameSvg(s.tier, 17, atRisk || s.currentStreak === 0)}<span>${s.currentStreak}</span>${atRisk ? '<span class="streak-risk-dot" aria-hidden="true"></span>' : ""}`;
+  btn.title = `${s.currentStreak} Hari Beruntun (${s.tier.title})`;
+}
+
+function openStreakSheet() {
+  const s = computeStreakStats();
+  const atRisk = s.isAtRisk && !s.loggedToday && s.currentStreak > 0;
+  let statusText;
+  if (s.loggedToday && s.tier.next) {
+    statusText = `Api hari ini sudah menyala! ${Math.max(1, s.tier.next - s.currentStreak)} hari lagi menuju tier berikutnya.`;
+  } else if (s.loggedToday) {
+    statusText = "Luar biasa! Kamu sudah mencapai tier tertinggi Api Pelangi.";
+  } else if (s.shieldProtectingYesterday) {
+    statusText = "❄️ 1 Perisai melindungi kemarin! Catat hari ini agar api tetap menyala.";
+  } else if (atRisk) {
+    statusText = "⏳ Belum tercatat hari ini. Catat 1 transaksi atau Check-in Rp 0 sebelum tengah malam!";
+  } else {
+    statusText = "Catat 1 transaksi (atau Check-in Rp 0) hari ini untuk menyalakan api streak!";
+  }
+
+  const evoItems = [
+    { tier: STREAK_TIERS[1], lbl: "3h" },
+    { tier: STREAK_TIERS[2], lbl: "10h" },
+    { tier: STREAK_TIERS[3], lbl: "30h" },
+    { tier: STREAK_TIERS[4], lbl: "100h" },
+  ];
+  const evoHtml = evoItems.map((it, idx) => {
+    const reached = s.currentStreak >= it.tier.minDays;
+    const isCur = s.tier.id === it.tier.id;
+    const line = idx < evoItems.length - 1
+      ? `<div class="streak-evo-line ${s.currentStreak >= evoItems[idx + 1].tier.minDays ? "reached" : ""}"></div>`
+      : "";
+    return `<div class="streak-evo-node ${reached ? "reached" : ""} ${isCur ? "active" : ""}" style="--node-accent:${it.tier.accent}">
+      <div class="streak-evo-circle">${flameSvg(it.tier, isCur ? 22 : 17, !reached)}</div>
+      <span>${it.lbl}</span>
+    </div>${line}`;
+  }).join("");
+
+  const weekHtml = s.weekDays.map((d) => {
+    let dot;
+    if (d.state === "active" && d.isToday) dot = `<div class="streak-day-dot today-ok">✓</div>`;
+    else if (d.state === "active") dot = `<div class="streak-day-dot active">${flameSvg(s.tier, 18, false)}</div>`;
+    else if (d.state === "frozen") dot = `<div class="streak-day-dot frozen">❄️</div>`;
+    else if (d.state === "pending") dot = `<div class="streak-day-dot pending">${flameSvg(s.tier, 16, true)}</div>`;
+    else dot = `<div class="streak-day-dot idle"></div>`;
+    return `<div class="streak-day ${d.isToday ? "today" : ""}"><span class="streak-day-lbl">${d.label}</span>${dot}</div>`;
+  }).join("");
+
+  const badgesHtml = s.badges.map((b) =>
+    `<span class="streak-badge-chip ${b.unlocked ? "unlocked" : ""}">${b.emoji} ${esc(b.label)}</span>`
+  ).join("");
+
+  let actionHtml;
+  if (!s.loggedToday) {
+    actionHtml = `<button class="btn btn-primary btn-block setup-primary-btn" type="button" data-action="toggle-no-spend">Hari Ini Tanpa Belanja (Check-in Rp 0)</button>`;
+  } else if (s.checkedInNoSpendToday) {
+    actionHtml = `<button class="btn btn-ghost btn-block setup-primary-btn" type="button" data-action="toggle-no-spend">✓ Check-in Tanpa Belanja Hari Ini (Batalkan)</button>`;
+  } else {
+    actionHtml = `<div class="streak-safe-banner">✓ Transaksi hari ini sudah tercatat — Api aman!</div>`;
+  }
+
+  openSheet("Api Streak", `
+    <div class="streak-sheet" style="--streak-accent:${s.tier.accent}">
+      <div class="streak-flame-aura">${flameSvg(s.tier, 64, atRisk || s.currentStreak === 0)}</div>
+      <h2 class="streak-big-title">${s.currentStreak} Hari Beruntun</h2>
+      <span class="streak-tier-pill">${esc(s.tier.title)} · Level ${s.tier.level}</span>
+      <p class="streak-sub ${atRisk ? "risk" : ""}">${esc(statusText)}</p>
+
+      <div class="streak-evo">
+        <div class="streak-evo-title">Evolusi Warna Api</div>
+        <div class="streak-evo-row">${evoHtml}</div>
+      </div>
+
+      <div class="streak-week">${weekHtml}</div>
+
+      <div class="streak-stats-grid">
+        <div class="streak-stat-box">
+          <div class="k">Rekor Terbaik</div>
+          <div class="v">${s.bestStreak} Hari</div>
+        </div>
+        <div class="streak-stat-box">
+          <div class="k">Perisai Streak</div>
+          <div class="v">${s.shieldsAvailable} ❄️</div>
+          <div class="h">+1 tiap 7 hari (maks 2)</div>
+        </div>
+      </div>
+
+      <div class="streak-badges">${badgesHtml}</div>
+      ${actionHtml}
+    </div>
+  `);
+}
+
+function toggleNoSpendToday() {
+  const today = todayIso();
+  const list = loadNoSpendDates();
+  const idx = list.indexOf(today);
+  let added;
+  if (idx >= 0) {
+    list.splice(idx, 1);
+    added = false;
+  } else {
+    list.push(today);
+    added = true;
+  }
+  saveNoSpendDates(list);
+  const pending = loadNoSpendPending();
+  pending[today] = added;
+  saveNoSpendPending(pending);
+  renderHeroStreak();
+  openStreakSheet();
+  toast(added ? "🔥 Check-in Hari Tanpa Belanja (Rp 0) dicatat!" : "Check-in Rp 0 hari ini dibatalkan.");
+
+  if (state.url && !isLocalMode()) {
+    localRev++;
+    api.streakNoSpendToggle(today, added)
+      .then((res) => {
+        if (res && Array.isArray(res.noSpendCheckIns)) {
+          saveNoSpendDates(res.noSpendCheckIns);
+          const p = loadNoSpendPending();
+          delete p[today];
+          saveNoSpendPending(p);
+          try { localStorage.setItem(LS_NO_SPEND_SYNCED_URL, state.url); } catch (e) { /* abaikan */ }
+          renderHeroStreak();
+        }
+      })
+      .catch(() => { /* jika offline atau Code.gs belum v7, tetap tersimpan lokal & akan sync otomatis saat tersedia */ });
+  }
+}
+
 function renderHome() {
   const ym = currentYM();
   const totals = monthTotals(ym);
   document.getElementById("greeting").textContent = greeting();
+  const localBadge = document.getElementById("heroLocalBadge");
+  if (localBadge) localBadge.classList.toggle("hidden", !isLocalMode());
   document.getElementById("todayLabel").textContent = longDateLabel(todayIso());
   document.getElementById("kpiBalance").textContent = fmtRp(totalBalance());
   document.getElementById("kpiIncome").textContent = fmtRp(totals.income);
   document.getElementById("kpiExpense").textContent = fmtRp(totals.expense);
+  renderHeroStreak();
   for (const id of ["hideBtn", "sideHideBtn"]) {
     const btn = document.getElementById(id);
     if (!btn) continue;
@@ -864,13 +1588,15 @@ function renderHome() {
     btn.title = btn.getAttribute("aria-label");
   }
 
+  renderHeroTicker();
+  if (Date.now() - state.cryptoLastFetch > 90000) fetchCryptoMarketQuotes().catch(() => {});
   renderAccounts();
   renderHomeSide();
 
   const monthRows = monthTx(ym);
   const accountNames = sortAccounts([...new Set(monthRows.map((t) => t.akun))]);
-  renderFilterChips("homeFilters", state.home, accountNames);
-  const rows = sortTxDesc(applyFilters(monthRows, state.home));
+  renderTxFilterMenu("home", state.home, accountNames);
+  const rows = sortTxRows(applyFilters(monthRows, state.home), state.home.sort);
   const list = document.getElementById("homeList");
   if (rows.length === 0) {
     const last = latestTx();
@@ -966,42 +1692,140 @@ function renderHomeSide() {
 }
 
 function renderAccounts() {
-  const map = accountBalances();
+  const map = rolledAccountBalances();
+  const vaultMap = vaultMetaByBank();
   const el = document.getElementById("accounts");
   const openBtn = document.getElementById("openWalletsBtn");
   const orderedAll = allAccountNames();
-  const nonZero = sortAccounts(Object.keys(map).filter((name) => Math.round(map[name]) !== 0));
-  const shown = nonZero.length > 0 ? nonZero : orderedAll;
+  const nonZeroOrVault = sortAccounts(
+    orderedAll.filter((name) => Math.round(map[name] || 0) !== 0 || !!vaultMap[name.toLowerCase()])
+  );
+  const shown = nonZeroOrVault.length > 0 ? nonZeroOrVault : orderedAll;
   const totalPos = shown.reduce((s, n) => s + Math.max(0, Number(map[n]) || 0), 0);
 
   if (openBtn) openBtn.textContent = `Semua (${orderedAll.length}) ›`;
 
   el.innerHTML = shown.map((name) => {
     const val = Number(map[name]) || 0;
-    const s = accountStyle(name);
     const ratio = val > 0 && totalPos > 0 ? clamp((val / totalPos) * 100, 3, 100) : 0;
+    const vBadge = vaultBadgeText(vaultMap[name.toLowerCase()]);
     return `
       <button class="acct" style="${acctVars(name)}" type="button" data-open-wallet="${esc(name)}">
-        <div class="acct-top">
-          <span class="acct-badge" aria-hidden="true">${s.svg ? JAR_ICON : s.emoji}</span>
-          <span class="acct-cat">${esc(s.catLabel || "Lainnya")}</span>
+        <div class="acct-main">
+          ${accountLogoHtml(name, 36)}
+          <div class="acct-info">
+            <div class="acct-name">${esc(name)}</div>
+            <div class="acct-val ${val < 0 ? "neg" : ""}">${esc(fmtRp(val))}</div>
+            ${vBadge ? `<div class="acct-vault-tag">🏦 ${esc(vBadge)}</div>` : ""}
+          </div>
         </div>
-        <div class="acct-name">${esc(name)}</div>
-        <div class="acct-val ${val < 0 ? "neg" : ""}">${esc(fmtRp(val))}</div>
         <div class="acct-bar"><span style="width:${ratio.toFixed(1)}%"></span></div>
       </button>`;
   }).join("");
 }
 
+function openAddAccountCatalogSheet({ onSelect = null } = {}) {
+  const catalog = window.CatalystCatalog ? window.CatalystCatalog.ACCOUNT_CATALOG : [];
+  const cs = { tab: "ALL", q: "" };
+
+  const draw = (body) => {
+    const addedSet = new Set(loadAddedAccounts().map((x) => x.toLowerCase()));
+    const q = cs.q.trim().toLowerCase();
+    const filtered = catalog.filter((a) => {
+      const tabOk = cs.tab === "ALL" || a.group === cs.tab;
+      const qOk = !q || a.name.toLowerCase().includes(q) || (a.aliases || []).some((al) => al.toLowerCase().includes(q));
+      return tabOk && qOk;
+    });
+
+    body.innerHTML = `
+      <div class="form">
+        <label class="search-wrap" style="margin-bottom:8px">
+          <svg class="ico"><use href="#i-search"/></svg>
+          <input type="search" id="catSearchInput" class="search" placeholder="Cari DANA, Krom Bank, Jago, SeaBank, BCA..." value="${esc(cs.q)}" />
+        </label>
+        <div class="seg seg-full" style="margin-bottom:10px">
+          ${[["ALL", "Semua"], ["EWALLET", "E-Wallet"], ["DIGITAL_BANK", "Bank Digital"], ["BANK", "Bank"], ["OTHER", "Lainnya"]].map(([k, lbl]) => `
+            <button type="button" class="seg-btn ${cs.tab === k ? "active" : ""}" data-cat-tab="${k}">${lbl}</button>
+          `).join("")}
+        </div>
+        <div class="catalog-grid">
+          ${filtered.map((a) => {
+            const active = addedSet.has(a.name.toLowerCase());
+            return `
+              <button type="button" class="catalog-item ${active ? "active" : ""}" data-pick-catalog="${esc(a.name)}">
+                ${accountLogoHtml(a.name, 34)}
+                <div class="catalog-item-meta">
+                  <div class="catalog-item-name">${esc(a.name)}</div>
+                  <div class="catalog-item-cat">${esc(a.catLabel)}</div>
+                </div>
+                <span class="catalog-check">${active ? "✓" : "+"}</span>
+              </button>`;
+          }).join("")}
+        </div>
+        <div class="row-2" style="margin-top:12px;align-items:end">
+          <label class="field" style="flex:1;margin:0"><span class="field-label">Atau Nama Dompet Kustom</span>
+            <input type="text" id="catCustomName" maxlength="40" placeholder="Mis. Dompet Event / Brankas" /></label>
+          <button type="button" class="btn btn-primary btn-sm" id="catCustomAddBtn" style="height:44px">+ Tambah</button>
+        </div>
+        <div class="form-actions" style="margin-top:10px">
+          <button type="button" class="btn btn-primary btn-block" id="catDoneBtn">Selesai</button>
+        </div>
+      </div>`;
+
+    const searchInput = body.querySelector("#catSearchInput");
+    searchInput.addEventListener("input", () => {
+      cs.q = searchInput.value;
+      const pos = searchInput.selectionStart;
+      draw(body);
+      const next = body.querySelector("#catSearchInput");
+      if (next) { next.focus(); try { next.setSelectionRange(pos, pos); } catch (e) {} }
+    });
+    body.querySelectorAll("[data-cat-tab]").forEach((b) => b.addEventListener("click", () => {
+      cs.tab = b.dataset.catTab;
+      draw(body);
+    }));
+    body.querySelectorAll("[data-pick-catalog]").forEach((b) => b.addEventListener("click", () => {
+      const name = b.dataset.pickCatalog;
+      if (onSelect) {
+        addAddedAccount(name);
+        renderAccounts();
+        toast(`${name} ditambahkan & dipilih ✓`);
+        onSelect(name);
+        return;
+      }
+      const added = toggleAddedAccount(name);
+      renderAccounts();
+      toast(added ? `${name} ditambahkan ke Dompet & Akun ✓` : `${name} dihapus dari daftar aktif`);
+      draw(body);
+    }));
+    body.querySelector("#catCustomAddBtn").addEventListener("click", () => {
+      const custom = (body.querySelector("#catCustomName").value || "").trim();
+      if (!custom) return toast("Tulis nama dompet dulu.", "error");
+      addAddedAccount(custom);
+      renderAccounts();
+      toast(`${custom} ditambahkan ✓`);
+      if (onSelect) return onSelect(custom);
+      body.querySelector("#catCustomName").value = "";
+      draw(body);
+    });
+    body.querySelector("#catDoneBtn").addEventListener("click", () => closeSheet());
+  };
+
+  openSheet("Tambah Dompet & Bank 🏦", "<div></div>", draw, { wide: true });
+}
+
 function openWalletSheet(initialAccount = null) {
-  const map = accountBalances();
+  const map = rolledAccountBalances();
+  const vaultMap = vaultMetaByBank();
   const ordered = allAccountNames().map((name) => {
     const style = accountStyle(name);
+    const vMeta = vaultMap[name.toLowerCase()] || null;
     return {
       name,
       saldo: Number(map[name]) || 0,
       style,
       group: style.group || "OTHER",
+      vMeta,
     };
   });
   const totalPos = ordered.reduce((s, x) => s + (x.saldo > 0 ? x.saldo : 0), 0);
@@ -1020,9 +1844,9 @@ function openWalletSheet(initialAccount = null) {
       const matchBal = !ws.hideZero || Math.abs(x.saldo) > 0.01;
       return matchGroup && matchBal;
     });
-    const groups = ["BANK", "EWALLET", "OTHER"]
+    const groups = ["EWALLET", "DIGITAL_BANK", "BANK", "OTHER"]
       .filter((g) => ws.filter === "ALL" || ws.filter === g)
-      .map((g) => ({ key: g, meta: ACCOUNT_GROUP_META[g], items: visible.filter((x) => x.group === g) }))
+      .map((g) => ({ key: g, meta: ACCOUNT_GROUP_META[g] || { title: g }, items: visible.filter((x) => x.group === g) }))
       .filter((g) => g.items.length > 0);
 
     const groupsHtml = groups.length === 0
@@ -1041,7 +1865,7 @@ function openWalletSheet(initialAccount = null) {
               return `
                 <div class="wallet-row ${exp ? "expanded" : ""}" style="${acctVars(it.name)}">
                   <div class="wallet-row-main" data-ws-toggle="${esc(it.name)}">
-                    <span class="acct-badge" aria-hidden="true">${it.style.svg ? JAR_ICON : it.style.emoji}</span>
+                    ${accountLogoHtml(it.name, 38)}
                     <div class="wallet-row-info">
                       <div class="wallet-row-title">
                         <span>${esc(it.name)}</span>
@@ -1051,7 +1875,7 @@ function openWalletSheet(initialAccount = null) {
                     </div>
                     <div class="wallet-row-right">
                       <div class="wallet-row-bal ${it.saldo < 0 ? "amt-out" : ""}">${esc(fmtRp(it.saldo))}</div>
-                      <div class="wallet-row-sub">${esc(it.style.catLabel || "Lainnya")}</div>
+                      <div class="wallet-row-sub">${it.vMeta ? `🏦 ${esc(vaultBadgeText(it.vMeta))}` : esc(it.style.catLabel || "Lainnya")}</div>
                     </div>
                   </div>
                   ${exp ? `
@@ -1059,7 +1883,11 @@ function openWalletSheet(initialAccount = null) {
                       <button class="btn btn-primary" type="button" data-ws-transfer="${esc(it.name)}">🔁 Pindah</button>
                       <button class="btn btn-soft" type="button" data-ws-add="${esc(it.name)}">➕ Catat</button>
                       <button class="btn btn-ghost" type="button" data-ws-hist="${esc(it.name)}">🧾 Riwayat</button>
-                    </div>` : ""}
+                    </div>
+                    ${(it.group === "DIGITAL_BANK" || it.group === "BANK" || it.vMeta) ? `
+                      <button class="btn btn-soft btn-block btn-sm" style="margin-top:8px" type="button" data-ws-vault="${esc(it.name)}">
+                        🏦 ${it.vMeta ? `Kelola Kantong & Deposito (${esc(vaultBadgeText(it.vMeta))})` : `Atur Kantong & Deposito ${esc(it.name)}`} ›
+                      </button>` : ""}` : ""}
                 </div>`;
             }).join("")}`;
         }).join("");
@@ -1070,7 +1898,7 @@ function openWalletSheet(initialAccount = null) {
         <span class="wallet-total-chip">${esc(fmtRp(totalBalance()))}</span>
       </div>
       <div class="seg seg-full">
-        ${[["ALL", "Semua"], ["EWALLET", "E-Wallet"], ["BANK", "Bank"], ["OTHER", "Tunai"]].map(([k, lbl]) => `
+        ${[["ALL", "Semua"], ["EWALLET", "E-Wallet"], ["DIGITAL_BANK", "Bank Digital"], ["BANK", "Bank"], ["OTHER", "Tunai"]].map(([k, lbl]) => `
           <button type="button" class="seg-btn ${ws.filter === k ? "active" : ""}" data-ws-filter="${k}">${lbl}</button>
         `).join("")}
       </div>
@@ -1083,8 +1911,9 @@ function openWalletSheet(initialAccount = null) {
       </div>
       <div>${groupsHtml}</div>
       <div class="form-actions" style="margin-top:14px">
+        <button class="btn btn-soft" type="button" id="wsAddBtn">+ Tambah Akun</button>
         <button class="btn btn-ghost" type="button" id="wsOrderBtn">Atur Urutan</button>
-        <button class="btn btn-primary" type="button" id="wsTransferBtn">🔁 Pindah Saldo</button>
+        <button class="btn btn-primary" type="button" id="wsTransferBtn">🔁 Pindah</button>
       </div>`;
 
     body.querySelectorAll("[data-ws-filter]").forEach((b) => b.addEventListener("click", () => {
@@ -1112,6 +1941,10 @@ function openWalletSheet(initialAccount = null) {
       goTo("home");
       renderHome();
     }));
+    body.querySelectorAll("[data-ws-vault]").forEach((b) => b.addEventListener("click", () => {
+      openBankVaultSheet(b.dataset.wsVault);
+    }));
+    body.querySelector("#wsAddBtn").addEventListener("click", () => openAddAccountCatalogSheet());
     body.querySelector("#wsOrderBtn").addEventListener("click", () => openWalletOrderSheet());
     body.querySelector("#wsTransferBtn").addEventListener("click", () => openTransferForm());
   };
@@ -1124,16 +1957,13 @@ function openWalletOrderSheet() {
   const draw = (body) => {
     body.innerHTML = `
       <p style="font-size:12.5px;color:var(--muted);font-weight:700;margin-bottom:10px">Geser naik atau turun urutan dompet di layar utama.</p>
-      ${current.map((name, i) => {
-        const s = accountStyle(name);
-        return `
+      ${current.map((name, i) => `
           <div class="wallet-order-row" style="${acctVars(name)}">
-            <span class="acct-badge" aria-hidden="true">${s.svg ? JAR_ICON : s.emoji}</span>
+            ${accountLogoHtml(name, 34)}
             <b>${esc(name)}</b>
             <button class="icon-btn icon-btn-sm" type="button" data-ord="-1" data-idx="${i}" ${i === 0 ? "disabled" : ""}>▲</button>
             <button class="icon-btn icon-btn-sm" type="button" data-ord="1" data-idx="${i}" ${i === current.length - 1 ? "disabled" : ""}>▼</button>
-          </div>`;
-      }).join("")}
+          </div>`).join("")}
       <div class="form-actions" style="margin-top:12px">
         <button class="btn btn-primary" type="button" id="ordDone">Selesai ✓</button>
       </div>`;
@@ -1160,13 +1990,41 @@ function renderHistory() {
     <div class="sum-card"><div class="lbl">Pemasukan</div><div class="val amt-in">${esc(fmtRp(totals.income))}</div></div>
     <div class="sum-card"><div class="lbl">Pengeluaran</div><div class="val amt-out">${esc(fmtRp(totals.expense))}</div></div>
     <div class="sum-card"><div class="lbl">Selisih</div><div class="val">${esc(fmtRp(totals.net))}</div></div>`;
-  renderFilterChips("histFilters", state.hist, sortAccounts([...new Set(rowsMonth.map((t) => t.akun))]));
+  renderTxFilterMenu("hist", state.hist, sortAccounts([...new Set(rowsMonth.map((t) => t.akun))]));
 
-  const rows = sortTxDesc(applyFilters(rowsMonth, state.hist));
+  const sort = state.hist.sort || "newest";
+  const rows = sortTxRows(applyFilters(rowsMonth, state.hist), sort);
   const el = document.getElementById("histList");
   if (rows.length === 0) {
     el.innerHTML = emptyState(rowsMonth.length === 0 ? "🗓️" : "🔎",
       rowsMonth.length === 0 ? `Belum ada transaksi di ${monthLabel(state.month)}.` : "Tidak ada transaksi yang cocok.");
+    return;
+  }
+  const isFlatAmountSort = sort === "amount_desc" || sort === "amount_asc";
+  if (isFlatAmountSort) {
+    if (isDesktop()) {
+      el.innerHTML = `
+        <div class="table-card"><table class="tx-table">
+          <thead><tr><th>Tanggal / Jam</th><th>Keterangan</th><th>Kategori</th><th>Akun</th><th class="right">Jumlah</th></tr></thead>
+          <tbody>${rows.map((t) => {
+            const inc = isIncome(t);
+            const transfer = isTransfer(t);
+            const cs = categoryStyle(transfer ? "Transfer" : t.kategori);
+            const title = t.merchant || t.kategori || "(tanpa nama)";
+            const amtClass = transfer ? "amt-neutral" : inc ? "amt-in" : "amt-out";
+            return `
+              <tr class="tx-row" data-tx="${esc(t.id)}" tabindex="0">
+                <td class="cell-time">${esc(dateLabel(t.tanggal))}${t.jam ? " · " + esc(t.jam.slice(0, 5)) : ""}</td>
+                <td class="cell-main"><b>${esc(title)}</b>${t.deskripsi ? `<span>${esc(t.deskripsi)}</span>` : ""}</td>
+                <td><span class="cat-chip" style="--c:${cs.c};--cbg:${cs.bg}">${cs.emoji} ${esc(transfer ? "Transfer" : categoryKey(t.kategori))}</span></td>
+                <td><span class="acct-tag" style="${acctVars(t.akun)}">${esc(t.akun)}</span></td>
+                <td class="right tx-amt ${amtClass}">${inc ? "+" : "−"} ${esc(fmtRp(t.jumlah))}</td>
+              </tr>`;
+          }).join("")}</tbody>
+        </table></div>`;
+      return;
+    }
+    el.innerHTML = `<div class="tx-list">${rows.map(txRow).join("")}</div>`;
     return;
   }
   const groups = new Map();
@@ -1781,13 +2639,1170 @@ function openStatsConfigSheet() {
   openSheet("Atur Tampilan Statistik ⚙️", "<div></div>", draw);
 }
 
-// ---------------- Money: hutang, budget, goal, berulang, resepsi ----------------
+// ---------------- Money: hutang, budget, goal, berulang, crypto, resepsi ----------------
 function renderMoney() {
+  renderMoneyVaultSummary();
+  renderMoneyCryptoSummary();
   renderMoneyEnvelopeSummary();
   renderDebts();
   renderBudgets();
   renderGoals();
   renderRecurring();
+  if (Date.now() - state.cryptoLastFetch > 90000) fetchCryptoMarketQuotes().catch(() => {});
+}
+
+// ---------------- Kantong Bank & Deposito (Krom Bank / Bank Digital) ----------------
+function renderMoneyVaultSummary() {
+  const el = document.getElementById("moneyVaultSummary");
+  if (!el) return;
+  const pockets = (state.bankPockets || []).filter((p) => p.active !== false);
+  const activeDeps = (state.bankDeposits || []).filter((d) => d.status === "ACTIVE");
+  const rawBal = accountBalances();
+  const balOf = (acc) => {
+    const k = Object.keys(rawBal).find((x) => sameText(x, acc));
+    return k ? rawBal[k] : 0;
+  };
+  if (!pockets.length && !activeDeps.length) {
+    el.innerHTML = `
+      <div class="hint" style="margin-bottom:10px">Belum ada kantong atau deposito. Pasang 4 kantong Krom Bank (Utama 6%, Extra QRIS 20%, Emergency, Tabungan Nikah) dalam 1 klik!</div>
+      <button class="btn btn-primary btn-sm" type="button" data-action="open-vault">🏦 Buka &amp; Pasang Preset Krom Bank</button>`;
+    return;
+  }
+  const liquid = pockets.reduce((s, p) => s + balOf(pocketAccountName(p)), 0);
+  const locked = activeDeps.reduce((s, d) => s + d.principal, 0);
+  const estInt = pockets.reduce((s, p) => s + estimateMonthlyInterest(balOf(pocketAccountName(p)), p.interestRatePa, p.taxRate, 30).net, 0);
+  el.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+      <div>
+        <div style="font-size:12px;color:var(--muted);font-weight:700">${pockets.length} Kantong · ${activeDeps.length} Deposito Aktif</div>
+        <div style="font-size:19px;font-weight:900">${esc(fmtRp(liquid + locked))}</div>
+      </div>
+      <div style="font-size:12.5px;font-weight:800;color:#059669">
+        ✨ Est. +${esc(fmtRp(estInt))}/bln (tgl 28)
+      </div>
+    </div>`;
+}
+
+function openBankVaultSheet(initialBank = "") {
+  const defaultBanks = ["Krom Bank", "Bank Jago", "SeaBank", "Blu by BCA", "Bank Saqu", "Superbank", "Jenius", "Bank Neo (BNC)", "Allo Bank", "BCA", "Mandiri", "BRI", "BNI"];
+  if (initialBank) state.vaultBank = parentBankOf(initialBank);
+  if (!state.vaultBank) state.vaultBank = "Krom Bank";
+
+  const draw = (body) => {
+    const rawBal = accountBalances();
+    const balOf = (acc) => {
+      const k = Object.keys(rawBal).find((x) => sameText(x, acc));
+      return k ? rawBal[k] : 0;
+    };
+    const bankSet = [...new Set([
+      state.vaultBank,
+      ...(state.bankPockets || []).map((p) => p.bankName),
+      ...(state.bankDeposits || []).map((d) => d.bankName),
+      ...defaultBanks,
+    ].filter(Boolean))];
+
+    const bank = state.vaultBank;
+    const pockets = (state.bankPockets || [])
+      .filter((p) => p.active !== false && sameText(p.bankName, bank))
+      .sort((a, b) => {
+        const rank = (t) => (t === "MAIN" ? 0 : t === "EXTRA" ? 1 : 2);
+        return rank(a.pocketType) - rank(b.pocketType);
+      });
+    const deposits = (state.bankDeposits || []).filter((d) => sameText(d.bankName, bank));
+    const activeDeps = deposits.filter((d) => d.status === "ACTIVE").sort((a, b) => a.maturityDate.localeCompare(b.maturityDate));
+    const histDeps = deposits.filter((d) => d.status !== "ACTIVE");
+
+    const liquid = pockets.length > 0
+      ? pockets.reduce((s, p) => s + balOf(pocketAccountName(p)), 0)
+      : balOf(bank);
+    const locked = activeDeps.reduce((s, d) => s + d.principal, 0);
+    const estMonthlyInt = pockets.reduce((s, p) => s + estimateMonthlyInterest(balOf(pocketAccountName(p)), p.interestRatePa, p.taxRate, 30).net, 0);
+
+    let tabHtml = "";
+    if (state.vaultTab === "pockets") {
+      const presetBanner = sameText(bank, "Krom Bank") && pockets.length === 0 ? `
+        <div class="vault-preset-box">
+          <b>✨ Preset 4 Kantong Krom Bank</b>
+          <p>Pasang sekaligus: <b>Utama (6%)</b>, <b>Extra Cashback QRIS (20% + auto-routing)</b>, <b>Emergency (6,25% · Auto-debit Rp 150 rb/bln)</b>, dan <b>Tabungan Nikah (6,25% · Auto-topup Rp 3 jt/bln)</b>. Bunga tgl 28 dipotong pajak 20%.</p>
+          <button type="button" class="btn btn-primary btn-block btn-sm" id="vaultInstallKromBtn">✨ Pasang 4 Kantong Krom Bank (1 Klik)</button>
+        </div>` : "";
+
+      const listHtml = pockets.length === 0
+        ? emptyState("🏦", `Belum ada kantong di ${bank}.`, `<br><button class="btn btn-primary btn-sm" type="button" id="vaultEmptyAddPocket">+ Tambah Kantong</button>`)
+        : `<div class="vault-list">${pockets.map((p) => {
+            const acc = pocketAccountName(p);
+            const bal = balOf(acc);
+            const est = estimateMonthlyInterest(bal, p.interestRatePa, p.taxRate, 30);
+            const pct = p.targetAmount > 0 ? clamp(Math.round((bal / p.targetAmount) * 100), 0, 100) : 0;
+            const rateCls = p.pocketType === "EXTRA" ? "gold" : (p.pocketType === "MAIN" ? "purple" : "");
+            return `
+              <div class="vault-card ${p.pocketType === "EXTRA" ? "extra" : ""}">
+                <div class="vault-card-head">
+                  <div class="vault-ico">${esc(p.icon || "💰")}</div>
+                  <div class="vault-meta">
+                    <div class="vault-title-row">
+                      <b>${esc(p.name)}</b>
+                      <span class="vault-rate-pill ${rateCls}">${esc(String(p.interestRatePa).replace(".", ","))}%/thn</span>
+                    </div>
+                    <div class="vault-sub">
+                      ${p.pocketType === "MAIN" ? `Utama · Pajak ${p.taxRate}% · Tgl ${p.payoutDay}` : p.autoRouteCashback ? `⚡ Cashback QRIS otomatis · Tgl ${p.payoutDay}` : `Custom · Pajak ${p.taxRate}% · Tgl ${p.payoutDay}`}
+                    </div>
+                  </div>
+                  <div class="vault-right">
+                    <b>${esc(fmtRp(bal))}</b>
+                    ${est.net > 0 ? `<small>+${esc(fmtRp(est.net))}/bln</small>` : ""}
+                  </div>
+                </div>
+                <div class="vault-chip-row">
+                  ${p.autoTransferEnabled && p.autoTransferAmount > 0 ? `<span class="vault-chip">🔁 Auto-debit ${esc(fmtRp(p.autoTransferAmount))}/bln · Tgl ${p.autoTransferDay}</span>` : ""}
+                  ${p.targetAmount > 0 ? `<span class="vault-chip">🎯 Target ${esc(fmtRp(p.targetAmount))} (${pct}%)</span>` : ""}
+                </div>
+                ${p.targetAmount > 0 ? `<div class="acct-bar" style="margin-top:8px"><span style="width:${pct}%"></span></div>` : ""}
+                <div class="vault-card-actions">
+                  <button type="button" class="btn btn-soft btn-sm" data-vp-transfer="${esc(acc)}">⇄ Pindah</button>
+                  <button type="button" class="btn btn-soft btn-sm" data-vp-claim="${esc(p.id)}">✨ Catat Bunga</button>
+                  <button type="button" class="btn btn-ghost btn-sm" data-vp-edit="${esc(p.id)}">✏️ Atur</button>
+                </div>
+              </div>`;
+          }).join("")}</div>`;
+      tabHtml = presetBanner + listHtml;
+    } else if (state.vaultTab === "deposits") {
+      tabHtml = activeDeps.length === 0
+        ? emptyState("🔒", `Belum ada deposito aktif di ${bank}.`, `<br><button class="btn btn-primary btn-sm" type="button" id="vaultEmptyAddDep">+ Buat Deposito</button>`)
+        : `<div class="vault-list">${activeDeps.map((d) => {
+            const y = calculateDepositYieldWeb(d);
+            const modeLbl = d.rolloverMode === "ARO" ? "ARO" : d.rolloverMode === "ARO_PLUS" ? "ARO+" : "Cair";
+            return `
+              <div class="vault-card dep">
+                <div class="vault-card-head">
+                  <div class="vault-ico">🔒</div>
+                  <div class="vault-meta">
+                    <div class="vault-title-row">
+                      <b>${esc(d.title)}</b>
+                      <span class="vault-rate-pill purple">${esc(modeLbl)}</span>
+                    </div>
+                    <div class="vault-sub">${esc(d.tenorLabel)} · ${esc(String(d.interestRatePa).replace(".", ","))}% p.a. (Pajak ${d.taxRate}%)</div>
+                  </div>
+                  <div class="vault-right">
+                    <b>${esc(fmtRp(d.principal))}</b>
+                    <small>+${esc(fmtRp(y.net))} bersih</small>
+                  </div>
+                </div>
+                <div class="acct-bar" style="margin-top:10px"><span style="width:${Math.round(y.progress * 100)}%"></span></div>
+                <div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);font-weight:700;margin-top:5px">
+                  <span>${y.isDue ? "⏰ Jatuh tempo hari ini!" : `Sisa ${y.daysRemaining} hari`}</span>
+                  <span>Jatuh tempo ${esc(dateLabel(d.maturityDate, true))}</span>
+                </div>
+                <div class="vault-card-actions">
+                  ${y.isDue
+                    ? `<button type="button" class="btn btn-primary btn-sm" data-vd-mature="${esc(d.id)}">✨ Proses Jatuh Tempo</button>`
+                    : `<button type="button" class="btn btn-danger-soft btn-sm" data-vd-break="${esc(d.id)}">Cairkan Awal</button>`}
+                  <button type="button" class="btn btn-ghost btn-sm" data-vd-edit="${esc(d.id)}">✏️ Ubah</button>
+                </div>
+              </div>`;
+          }).join("")}</div>`;
+      if (histDeps.length > 0) {
+        tabHtml += `<div style="margin-top:14px;font-size:12px;font-weight:800;color:var(--muted)">Riwayat Selesai (${histDeps.length})</div>
+          <div class="vault-list">${histDeps.map((d) => `
+            <div class="vault-card" style="opacity:0.8">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                <div>
+                  <b style="font-size:13px">${esc(d.title)} (${d.status === "MATURED" ? "Cair Jatuh Tempo" : "Cair Awal"})</b>
+                  <div class="vault-sub">Pokok ${esc(fmtRp(d.principal))} · Bunga +${esc(fmtRp(d.earnedInterestNet))}</div>
+                </div>
+                <button type="button" class="btn btn-danger-soft btn-sm" data-vd-del="${esc(d.id)}">Hapus</button>
+              </div>
+            </div>`).join("")}</div>`;
+      }
+    } else {
+      const sched = [];
+      pockets.forEach((p) => {
+        if (p.autoTransferEnabled && p.autoTransferAmount > 0) {
+          sched.push({
+            sort: p.autoTransferDay, cls: "", badge: `Tgl ${p.autoTransferDay}`,
+            title: `Auto-Debit → ${p.name}`, sub: `Dari ${p.autoTransferSourceAccount || p.bankName} · tiap bulan`,
+            amt: fmtRp(p.autoTransferAmount), pos: false,
+          });
+        }
+      });
+      if (pockets.some((p) => p.interestRatePa > 0)) {
+        const pDay = pockets.find((p) => p.interestRatePa > 0)?.payoutDay || 28;
+        sched.push({
+          sort: pDay, cls: "int", badge: `Tgl ${pDay}`,
+          title: `Bunga ${pockets.filter((p) => p.interestRatePa > 0).length} Kantong`,
+          sub: "Estimasi bunga bersih setelah pajak 20% (otomatis di HP Android)",
+          amt: `+${fmtRp(estMonthlyInt)}`, pos: true,
+        });
+      }
+      activeDeps.forEach((d) => {
+        const y = calculateDepositYieldWeb(d);
+        sched.push({
+          sort: 100 + y.daysRemaining, cls: "dep", badge: y.isDue ? "HARI INI" : `${y.daysRemaining} hr`,
+          title: `Jatuh Tempo: ${d.title}`, sub: `${dateLabel(d.maturityDate, true)} · ${d.rolloverMode}`,
+          amt: `+${fmtRp(y.net)}`, pos: true,
+        });
+      });
+      sched.sort((a, b) => a.sort - b.sort);
+      tabHtml = sched.length === 0
+        ? emptyState("📅", "Belum ada jadwal auto-debit, bunga, atau deposito.")
+        : `<div class="vault-list">${sched.map((s) => `
+            <div class="vault-sched-row">
+              <span class="vault-sched-badge ${s.cls}">${esc(s.badge)}</span>
+              <div style="flex:1;min-width:0">
+                <b style="font-size:13.5px;display:block">${esc(s.title)}</b>
+                <span style="font-size:11.5px;color:var(--muted);font-weight:700">${esc(s.sub)}</span>
+              </div>
+              <b style="font-size:13.5px;color:${s.pos ? "#059669" : "var(--text)"}">${esc(s.amt)}</b>
+            </div>`).join("")}</div>`;
+    }
+
+    body.innerHTML = `
+      <div class="vault-hero">
+        <div class="vault-hero-top">
+          <select id="vaultBankSelect" class="vault-bank-select" aria-label="Pilih Bank">
+            ${bankSet.map((b) => `<option value="${esc(b)}" ${sameText(b, bank) ? "selected" : ""}>🏦 ${esc(b)}</option>`).join("")}
+          </select>
+          <div style="display:flex;gap:6px">
+            <button type="button" class="btn btn-sm" style="background:rgba(255,255,255,0.22);color:#fff" id="vaultAddPocketBtn">+ Kantong</button>
+            <button type="button" class="btn btn-sm" style="background:rgba(255,255,255,0.22);color:#fff" id="vaultAddDepBtn">+ Deposito</button>
+          </div>
+        </div>
+        <div style="font-size:11.5px;opacity:0.88;font-weight:700">Total Aset di ${esc(bank)}</div>
+        <div class="vault-hero-bal">${esc(fmtRp(liquid + locked))}</div>
+        <div class="vault-sub-grid">
+          <div class="vault-sub-pill"><span>Likuid (Kantong)</span><b>${esc(fmtRp(liquid))}</b></div>
+          <div class="vault-sub-pill"><span>Terkunci (Deposito)</span><b>${esc(fmtRp(locked))}</b></div>
+        </div>
+        <div class="vault-int-banner">✨ Est. Bunga Kantong (Tgl 28): +${esc(fmtRp(estMonthlyInt))} bersih/bln</div>
+      </div>
+
+      <div class="seg seg-full" style="margin-bottom:10px">
+        <button type="button" class="seg-btn ${state.vaultTab === "pockets" ? "active" : ""}" data-vtab="pockets">Kantong (${pockets.length})</button>
+        <button type="button" class="seg-btn ${state.vaultTab === "deposits" ? "active" : ""}" data-vtab="deposits">Deposito (${activeDeps.length})</button>
+        <button type="button" class="seg-btn ${state.vaultTab === "schedule" ? "active" : ""}" data-vtab="schedule">Jadwal</button>
+      </div>
+
+      <div style="display:flex;gap:8px;margin-bottom:10px">
+        <button type="button" class="btn btn-soft btn-sm" style="flex:1" id="vaultTransferBtn">⇄ Pindah Antar Kantong</button>
+      </div>
+
+      ${tabHtml}
+    `;
+
+    body.querySelector("#vaultBankSelect").addEventListener("change", (e) => {
+      state.vaultBank = e.target.value;
+      draw(body);
+    });
+    body.querySelectorAll("[data-vtab]").forEach((b) => b.addEventListener("click", () => {
+      state.vaultTab = b.dataset.vtab;
+      draw(body);
+    }));
+    body.querySelector("#vaultAddPocketBtn").addEventListener("click", () => openPocketForm(bank, null));
+    body.querySelector("#vaultAddDepBtn").addEventListener("click", () => openDepositForm(bank, null));
+    body.querySelector("#vaultTransferBtn").addEventListener("click", () => openInterPocketTransferForm(bank, bank));
+
+    const emptyAddP = body.querySelector("#vaultEmptyAddPocket");
+    if (emptyAddP) emptyAddP.addEventListener("click", () => openPocketForm(bank, null));
+    const emptyAddD = body.querySelector("#vaultEmptyAddDep");
+    if (emptyAddD) emptyAddD.addEventListener("click", () => openDepositForm(bank, null));
+
+    const kromBtn = body.querySelector("#vaultInstallKromBtn");
+    if (kromBtn) kromBtn.addEventListener("click", () => installKromPresetsWeb(kromBtn));
+
+    body.querySelectorAll("[data-vp-transfer]").forEach((b) => b.addEventListener("click", () => {
+      openInterPocketTransferForm(bank, b.dataset.vpTransfer);
+    }));
+    body.querySelectorAll("[data-vp-edit]").forEach((b) => b.addEventListener("click", () => {
+      const p = state.bankPockets.find((x) => x.id === b.dataset.vpEdit);
+      if (p) openPocketForm(bank, p);
+    }));
+    body.querySelectorAll("[data-vp-claim]").forEach((b) => b.addEventListener("click", () => {
+      const p = state.bankPockets.find((x) => x.id === b.dataset.vpClaim);
+      if (p) openClaimPocketInterestForm(p);
+    }));
+    body.querySelectorAll("[data-vd-edit]").forEach((b) => b.addEventListener("click", () => {
+      const d = state.bankDeposits.find((x) => x.id === b.dataset.vdEdit);
+      if (d) openDepositForm(bank, d);
+    }));
+    body.querySelectorAll("[data-vd-break]").forEach((b) => b.addEventListener("click", () => {
+      const d = state.bankDeposits.find((x) => x.id === b.dataset.vdBreak);
+      if (d) openBreakDepositForm(d);
+    }));
+    body.querySelectorAll("[data-vd-mature]").forEach((b) => b.addEventListener("click", () => {
+      const d = state.bankDeposits.find((x) => x.id === b.dataset.vdMature);
+      if (d) processDepositMaturityWeb(d, b);
+    }));
+    body.querySelectorAll("[data-vd-del]").forEach((b) => b.addEventListener("click", async () => {
+      const id = b.dataset.vdDel;
+      if (!(await askConfirm("Hapus riwayat deposito ini?", { yes: "Hapus", emoji: "🗑️" }))) return;
+      await deleteDepositWeb(id);
+    }));
+  };
+
+  openSheet("🏦 Kantong Bank & Deposito", "<div></div>", draw, { wide: true });
+}
+
+async function installKromPresetsWeb(btn) {
+  if (btn) btn.disabled = true;
+  const ym = currentYM();
+  const presets = [
+    { id: uuid(), bankName: "Krom Bank", name: "Utama", pocketType: "MAIN", icon: "💳", interestRatePa: 6, taxRate: 20, payoutDay: 28, autoPostInterest: true, lastInterestMonth: "", autoTransferEnabled: false, autoTransferAmount: 0, autoTransferDay: 1, autoTransferSourceAccount: "Krom Bank", lastAutoTransferMonth: "", targetAmount: 0, autoRouteCashback: false, active: true },
+    { id: uuid(), bankName: "Krom Bank", name: "Extra", pocketType: "EXTRA", icon: "⚡", interestRatePa: 20, taxRate: 20, payoutDay: 28, autoPostInterest: true, lastInterestMonth: "", autoTransferEnabled: false, autoTransferAmount: 0, autoTransferDay: 1, autoTransferSourceAccount: "Krom Bank", lastAutoTransferMonth: "", targetAmount: 0, autoRouteCashback: true, active: true },
+    { id: uuid(), bankName: "Krom Bank", name: "Emergency", pocketType: "CUSTOM", icon: "🛡️", interestRatePa: 6.25, taxRate: 20, payoutDay: 28, autoPostInterest: true, lastInterestMonth: "", autoTransferEnabled: true, autoTransferAmount: 150000, autoTransferDay: 1, autoTransferSourceAccount: "Krom Bank", lastAutoTransferMonth: ym, targetAmount: 20000000, autoRouteCashback: false, active: true },
+    { id: uuid(), bankName: "Krom Bank", name: "Tabungan Nikah", pocketType: "CUSTOM", icon: "💍", interestRatePa: 6.25, taxRate: 20, payoutDay: 28, autoPostInterest: true, lastInterestMonth: "", autoTransferEnabled: true, autoTransferAmount: 3000000, autoTransferDay: 25, autoTransferSourceAccount: "Krom Bank", lastAutoTransferMonth: ym, targetAmount: 100000000, autoRouteCashback: false, active: true },
+  ];
+  try {
+    addAddedAccount("Krom Bank");
+    localRev++;
+    for (const p of presets) {
+      upsertById(state.bankPockets, p);
+      if (state.url) await api.pocketUpsert(p);
+    }
+    saveCache();
+    render();
+    toast("✨ 4 Kantong Krom Bank berhasil dipasang!");
+    openBankVaultSheet("Krom Bank");
+  } catch (e) {
+    toast("Gagal menyimpan ke cloud: " + e.message, "error");
+    if (btn) btn.disabled = false;
+  }
+}
+
+function openPocketForm(bankName, existing = null) {
+  const isNew = !existing;
+  const p = existing ? { ...existing } : {
+    id: uuid(), bankName, name: "", pocketType: "CUSTOM", icon: "🛡️",
+    interestRatePa: 6.25, taxRate: 20, payoutDay: 28, autoPostInterest: true,
+    lastInterestMonth: "", autoTransferEnabled: false, autoTransferAmount: 0,
+    autoTransferDay: 1, autoTransferSourceAccount: bankName, lastAutoTransferMonth: "",
+    targetAmount: 0, autoRouteCashback: false, active: true,
+  };
+  const sources = [...new Set([bankName, ...(state.bankPockets || []).filter((x) => sameText(x.bankName, bankName)).map(pocketAccountName)])];
+
+  const html = `
+    <form class="form" id="pocketForm">
+      <div class="seg seg-full" style="margin-bottom:8px">
+        <button type="button" class="seg-btn ${p.pocketType === "MAIN" ? "active" : ""}" data-ptype="MAIN">💳 Utama (6%)</button>
+        <button type="button" class="seg-btn ${p.pocketType === "EXTRA" ? "active" : ""}" data-ptype="EXTRA">⚡ Extra (20%)</button>
+        <button type="button" class="seg-btn ${p.pocketType === "CUSTOM" ? "active" : ""}" data-ptype="CUSTOM">🎯 Custom (6,25%)</button>
+      </div>
+      <div class="row-2">
+        <label class="field" style="flex:0.35"><span class="field-label">Ikon</span><input id="pfIcon" type="text" maxlength="4" value="${esc(p.icon)}" /></label>
+        <label class="field" style="flex:1"><span class="field-label">Nama Kantong</span><input id="pfName" type="text" required placeholder="Mis. Emergency / Tabungan Nikah" value="${esc(p.name)}" /></label>
+      </div>
+      <div class="row-2">
+        <label class="field"><span class="field-label">Bunga %/thn</span><input id="pfRate" type="number" step="0.01" min="0" value="${esc(p.interestRatePa)}" /></label>
+        <label class="field"><span class="field-label">Pajak %</span><input id="pfTax" type="number" step="0.1" min="0" max="100" value="${esc(p.taxRate)}" /></label>
+      </div>
+      <div class="row-2">
+        <label class="field"><span class="field-label">Tgl Bagi Bunga (1-28)</span><input id="pfPayoutDay" type="number" min="1" max="28" value="${esc(p.payoutDay)}" /></label>
+        <label class="field"><span class="field-label">Target Tabungan (Rp)</span><input id="pfTarget" type="number" min="0" placeholder="Opsional" value="${p.targetAmount || ""}" /></label>
+      </div>
+      <div class="vault-sim-box" id="pfSimBox"></div>
+      <label class="field-check"><input type="checkbox" id="pfAutoInt" ${p.autoPostInterest ? "checked" : ""} /> <span>Catat bunga otomatis di HP tiap tanggal bagi bunga</span></label>
+      <label class="field-check"><input type="checkbox" id="pfCashback" ${p.autoRouteCashback ? "checked" : ""} /> <span>⚡ Auto-Route Cashback QRIS (MacroDroid) ke kantong ini</span></label>
+      <label class="field-check"><input type="checkbox" id="pfAutoTrf" ${p.autoTransferEnabled ? "checked" : ""} /> <span>🔁 Aktifkan Auto-Debit / Auto-Topup bulanan</span></label>
+      <div id="pfAutoTrfFields" class="${p.autoTransferEnabled ? "" : "hidden"}">
+        <div class="row-2">
+          <label class="field"><span class="field-label">Nominal / bulan (Rp)</span><input id="pfAutoAmt" type="number" min="0" placeholder="150000" value="${p.autoTransferAmount || ""}" /></label>
+          <label class="field"><span class="field-label">Tanggal (1-28)</span><input id="pfAutoDay" type="number" min="1" max="28" value="${esc(p.autoTransferDay)}" /></label>
+        </div>
+        <label class="field"><span class="field-label">Rekening Sumber</span>
+          <select id="pfAutoSrc">${sources.map((s) => `<option value="${esc(s)}" ${sameText(s, p.autoTransferSourceAccount) ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>
+        </label>
+      </div>
+      <div class="form-actions">
+        ${!isNew ? `<button type="button" class="btn btn-danger-soft" id="pfDelBtn">Hapus</button>` : ""}
+        <button type="button" class="btn btn-ghost" id="pfBackBtn">Kembali</button>
+        <button type="submit" class="btn btn-primary" id="pfSaveBtn">Simpan Kantong</button>
+      </div>
+    </form>`;
+
+  openSheet(isNew ? `Tambah Kantong · ${bankName}` : `Edit Kantong · ${p.name}`, html, (body) => {
+    let curType = p.pocketType;
+    const updateSim = () => {
+      const rate = Number(body.querySelector("#pfRate").value) || 0;
+      const tax = Number(body.querySelector("#pfTax").value) || 20;
+      const sample = Number(body.querySelector("#pfAutoAmt").value) || Number(body.querySelector("#pfTarget").value) || 10000000;
+      const sim = estimateMonthlyInterest(sample, rate, tax, 30);
+      body.querySelector("#pfSimBox").innerHTML =
+        `✨ Simulasi 30 hr (mis. saldo ${esc(fmtRpRaw(sample))}): Kotor ${esc(fmtRpRaw(sim.gross))} − Pajak ${tax}% (${esc(fmtRpRaw(sim.tax))}) = <b>+${esc(fmtRpRaw(sim.net))}/bln</b>`;
+    };
+    updateSim();
+    ["#pfRate", "#pfTax", "#pfAutoAmt", "#pfTarget"].forEach((sel) => body.querySelector(sel).addEventListener("input", updateSim));
+    body.querySelector("#pfAutoTrf").addEventListener("change", (e) => {
+      body.querySelector("#pfAutoTrfFields").classList.toggle("hidden", !e.target.checked);
+    });
+    body.querySelectorAll("[data-ptype]").forEach((btn) => btn.addEventListener("click", () => {
+      curType = btn.dataset.ptype;
+      body.querySelectorAll("[data-ptype]").forEach((x) => x.classList.toggle("active", x.dataset.ptype === curType));
+      if (curType === "MAIN") { body.querySelector("#pfIcon").value = "💳"; body.querySelector("#pfRate").value = "6"; if (!body.querySelector("#pfName").value) body.querySelector("#pfName").value = "Utama"; }
+      else if (curType === "EXTRA") { body.querySelector("#pfIcon").value = "⚡"; body.querySelector("#pfRate").value = "20"; body.querySelector("#pfCashback").checked = true; if (!body.querySelector("#pfName").value) body.querySelector("#pfName").value = "Extra"; }
+      else { body.querySelector("#pfIcon").value = "🛡️"; body.querySelector("#pfRate").value = "6.25"; }
+      updateSim();
+    }));
+    body.querySelector("#pfBackBtn").addEventListener("click", () => openBankVaultSheet(bankName));
+    const delBtn = body.querySelector("#pfDelBtn");
+    if (delBtn) delBtn.addEventListener("click", async () => {
+      if (!(await askConfirm(`Hapus kantong "${p.name}"? Riwayat transaksi tetap aman.`, { yes: "Hapus", emoji: "🗑️" }))) return;
+      localRev++;
+      removeById(state.bankPockets, p.id);
+      if (state.url) await safe(() => api.pocketDelete(p.id));
+      saveCache();
+      render();
+      toast("Kantong dihapus.");
+      openBankVaultSheet(bankName);
+    });
+    body.querySelector("#pocketForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const saveBtn = body.querySelector("#pfSaveBtn");
+      saveBtn.disabled = true;
+      const next = normalizeBankPocket({
+        ...p,
+        bankName,
+        pocketType: curType,
+        icon: body.querySelector("#pfIcon").value.trim() || "💰",
+        name: body.querySelector("#pfName").value.trim(),
+        interestRatePa: Number(body.querySelector("#pfRate").value) || 0,
+        taxRate: Number(body.querySelector("#pfTax").value) || 20,
+        payoutDay: Number(body.querySelector("#pfPayoutDay").value) || 28,
+        targetAmount: Number(body.querySelector("#pfTarget").value) || 0,
+        autoPostInterest: body.querySelector("#pfAutoInt").checked,
+        autoRouteCashback: body.querySelector("#pfCashback").checked,
+        autoTransferEnabled: curType !== "MAIN" && body.querySelector("#pfAutoTrf").checked,
+        autoTransferAmount: Number(body.querySelector("#pfAutoAmt").value) || 0,
+        autoTransferDay: Number(body.querySelector("#pfAutoDay").value) || 1,
+        autoTransferSourceAccount: body.querySelector("#pfAutoSrc").value || bankName,
+      });
+      if (!next.name) { saveBtn.disabled = false; return toast("Nama kantong wajib diisi.", "error"); }
+      try {
+        addAddedAccount(bankName);
+        localRev++;
+        upsertById(state.bankPockets, next);
+        if (state.url) await api.pocketUpsert(next);
+        saveCache();
+        render();
+        toast(`Kantong "${next.name}" tersimpan ✓`);
+        openBankVaultSheet(bankName);
+      } catch (err) {
+        toast("Gagal menyimpan: " + err.message, "error");
+        saveBtn.disabled = false;
+      }
+    });
+  });
+}
+
+function openDepositForm(bankName, existing = null) {
+  const isNew = !existing;
+  const d = existing ? { ...existing } : {
+    id: uuid(), bankName, title: "", sourceAccount: bankName, principal: 0,
+    interestRatePa: 8.25, taxRate: 20, tenorDays: 90, tenorLabel: "3 Bulan",
+    startDate: todayIso(), maturityDate: addDaysIso(todayIso(), 90),
+    rolloverMode: "LIQUIDATE", status: "ACTIVE", earnedInterestNet: 0,
+  };
+  const sources = [...new Set([bankName, ...(state.bankPockets || []).filter((x) => sameText(x.bankName, bankName)).map(pocketAccountName)])];
+  const tenors = [[14, "14 Hari"], [30, "1 Bulan"], [90, "3 Bulan"], [180, "6 Bulan"], [365, "12 Bulan"]];
+
+  const html = `
+    <form class="form" id="depositForm">
+      <label class="field"><span class="field-label">Judul Deposito</span><input id="dfTitle" type="text" required placeholder="Mis. Dana Nikah 3 Bulan" value="${esc(d.title)}" /></label>
+      <label class="field"><span class="field-label">Nominal Pokok (Rp)</span><input id="dfPrincipal" type="number" min="1" required ${!isNew ? "disabled" : ""} placeholder="15000000" value="${d.principal || ""}" /></label>
+      <div class="field"><span class="field-label">Tenor</span>
+        <div class="seg seg-full" id="dfTenorSeg">
+          ${tenors.map(([days, lbl]) => `<button type="button" class="seg-btn ${d.tenorDays === days ? "active" : ""}" data-tenor-days="${days}" data-tenor-label="${lbl}">${lbl}</button>`).join("")}
+        </div>
+      </div>
+      <div class="row-2">
+        <label class="field"><span class="field-label">Bunga %/thn</span><input id="dfRate" type="number" step="0.01" min="0" value="${esc(d.interestRatePa)}" /></label>
+        <label class="field"><span class="field-label">Pajak %</span><input id="dfTax" type="number" step="0.1" min="0" max="100" value="${esc(d.taxRate)}" /></label>
+      </div>
+      ${isNew ? `
+        <div class="row-2">
+          <label class="field"><span class="field-label">Tanggal Mulai</span><input id="dfStart" type="date" value="${esc(d.startDate)}" /></label>
+          <label class="field"><span class="field-label">Rekening Sumber &amp; Cair</span>
+            <select id="dfSrc">${sources.map((s) => `<option value="${esc(s)}" ${sameText(s, d.sourceAccount) ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>
+          </label>
+        </div>
+        <label class="field-check"><input type="checkbox" id="dfDeduct" checked /> <span>Pindahkan pokok dari rekening sumber (cegah double-count saldo)</span></label>` : ""}
+      <div class="field"><span class="field-label">Saat Jatuh Tempo</span>
+        <div class="seg seg-full">
+          <button type="button" class="seg-btn ${d.rolloverMode === "LIQUIDATE" ? "active" : ""}" data-rmode="LIQUIDATE">Cair ke Utama</button>
+          <button type="button" class="seg-btn ${d.rolloverMode === "ARO" ? "active" : ""}" data-rmode="ARO">ARO (Pokok)</button>
+          <button type="button" class="seg-btn ${d.rolloverMode === "ARO_PLUS" ? "active" : ""}" data-rmode="ARO_PLUS">ARO+ (Digulung)</button>
+        </div>
+      </div>
+      <div class="vault-sim-box" id="dfSimBox"></div>
+      <div class="form-actions">
+        ${!isNew ? `<button type="button" class="btn btn-danger-soft" id="dfDelBtn">Hapus</button>` : ""}
+        <button type="button" class="btn btn-ghost" id="dfBackBtn">Kembali</button>
+        <button type="submit" class="btn btn-primary" id="dfSaveBtn">${isNew ? "🔒 Buka Deposito" : "Simpan"}</button>
+      </div>
+    </form>`;
+
+  openSheet(isNew ? `🔒 Buat Deposito · ${bankName}` : `Edit Deposito · ${d.title}`, html, (body) => {
+    let tenorDays = d.tenorDays;
+    let tenorLabel = d.tenorLabel;
+    let rmode = d.rolloverMode;
+
+    const updateSim = () => {
+      const principal = Number(body.querySelector("#dfPrincipal").value) || 0;
+      const rate = Number(body.querySelector("#dfRate").value) || 0;
+      const tax = Number(body.querySelector("#dfTax").value) || 20;
+      const start = body.querySelector("#dfStart")?.value || d.startDate;
+      const mat = addDaysIso(start, tenorDays);
+      const y = calculateDepositYieldWeb({ principal, interestRatePa: rate, taxRate: tax, tenorDays, startDate: start, maturityDate: mat });
+      body.querySelector("#dfSimBox").innerHTML =
+        `📊 Jatuh tempo <b>${esc(dateLabel(mat, true))}</b> (${tenorDays} hr)<br>Kotor ${esc(fmtRpRaw(y.gross))} − Pajak ${tax}% (${esc(fmtRpRaw(y.tax))}) = <b>Bunga Bersih +${esc(fmtRpRaw(y.net))}</b><br>Total saat cair: <b>${esc(fmtRpRaw(y.total))}</b>`;
+    };
+    updateSim();
+    ["#dfPrincipal", "#dfRate", "#dfTax", "#dfStart"].forEach((sel) => {
+      const el = body.querySelector(sel);
+      if (el) el.addEventListener("input", updateSim);
+    });
+    if (isNew) {
+      body.querySelectorAll("[data-tenor-days]").forEach((b) => b.addEventListener("click", () => {
+        tenorDays = Number(b.dataset.tenorDays);
+        tenorLabel = b.dataset.tenorLabel;
+        body.querySelectorAll("[data-tenor-days]").forEach((x) => x.classList.toggle("active", Number(x.dataset.tenorDays) === tenorDays));
+        updateSim();
+      }));
+    }
+    body.querySelectorAll("[data-rmode]").forEach((b) => b.addEventListener("click", () => {
+      rmode = b.dataset.rmode;
+      body.querySelectorAll("[data-rmode]").forEach((x) => x.classList.toggle("active", x.dataset.rmode === rmode));
+    }));
+    body.querySelector("#dfBackBtn").addEventListener("click", () => openBankVaultSheet(bankName));
+    const delBtn = body.querySelector("#dfDelBtn");
+    if (delBtn) delBtn.addEventListener("click", async () => {
+      if (!(await askConfirm(`Hapus deposito "${d.title}"?`, { yes: "Hapus", emoji: "🗑️" }))) return;
+      await deleteDepositWeb(d.id);
+    });
+    body.querySelector("#depositForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const saveBtn = body.querySelector("#dfSaveBtn");
+      saveBtn.disabled = true;
+      const start = body.querySelector("#dfStart")?.value || d.startDate;
+      const src = body.querySelector("#dfSrc")?.value || d.sourceAccount;
+      const next = normalizeBankDeposit({
+        ...d,
+        bankName,
+        title: body.querySelector("#dfTitle").value.trim(),
+        principal: isNew ? (Number(body.querySelector("#dfPrincipal").value) || 0) : d.principal,
+        interestRatePa: Number(body.querySelector("#dfRate").value) || 0,
+        taxRate: Number(body.querySelector("#dfTax").value) || 20,
+        tenorDays: isNew ? tenorDays : d.tenorDays,
+        tenorLabel: isNew ? tenorLabel : d.tenorLabel,
+        startDate: isNew ? start : d.startDate,
+        maturityDate: isNew ? addDaysIso(start, tenorDays) : d.maturityDate,
+        sourceAccount: isNew ? src : d.sourceAccount,
+        rolloverMode: rmode,
+      });
+      if (!next.title || !(next.principal > 0)) { saveBtn.disabled = false; return toast("Judul & nominal wajib diisi.", "error"); }
+      try {
+        addAddedAccount(bankName);
+        localRev++;
+        if (isNew && body.querySelector("#dfDeduct")?.checked) {
+          await executeWebTransfer(next.sourceAccount, depositAccountName(next), next.principal, next.startDate, `Buka Deposito ${next.title} (${next.tenorLabel}, ${next.interestRatePa}% p.a.) #deposito`);
+        }
+        upsertById(state.bankDeposits, next);
+        if (state.url) await api.depositUpsert(next);
+        saveCache();
+        render();
+        state.vaultTab = "deposits";
+        toast(isNew ? `🔒 Deposito "${next.title}" dibuka!` : "Deposito diperbarui ✓");
+        openBankVaultSheet(bankName);
+      } catch (err) {
+        toast("Gagal menyimpan deposito: " + err.message, "error");
+        saveBtn.disabled = false;
+      }
+    });
+  });
+}
+
+async function executeWebTransfer(fromAkun, toAkun, jumlah, tanggal, deskripsi) {
+  const outId = uuid();
+  const inId = uuid();
+  const jam = new Date().toTimeString().slice(0, 5);
+  const outTx = normalizeTx({ id: outId, tanggal, jam, tipe: "Pengeluaran", kategori: "Transfer", akun: fromAkun, merchant: `Transfer ke ${toAkun}`, deskripsi, jumlah, sumber: "transfer" });
+  const inTx = normalizeTx({ id: inId, tanggal, jam, tipe: "Pemasukan", kategori: "Transfer", akun: toAkun, merchant: `Transfer dari ${fromAkun}`, deskripsi, jumlah, sumber: "transfer" });
+  upsertById(state.transactions, outTx);
+  upsertById(state.transactions, inTx);
+  if (state.url) {
+    await api.transfer({ fromAkun, toAkun, jumlah, tanggal, jam, deskripsi, outId, inId });
+  }
+}
+
+function openInterPocketTransferForm(bankName, initialFrom = "") {
+  const pockets = (state.bankPockets || []).filter((p) => p.active !== false && sameText(p.bankName, bankName));
+  const opts = pockets.length > 0 ? pockets.map(pocketAccountName) : [bankName];
+  if (opts.length < 2) {
+    toast("Tambahkan minimal 2 kantong di bank ini dulu.", "error");
+    return;
+  }
+  const fromDef = opts.find((x) => sameText(x, initialFrom)) || opts[0];
+  const toDef = opts.find((x) => !sameText(x, fromDef)) || opts[1];
+  const html = `
+    <form class="form" id="vpTrfForm">
+      <label class="field"><span class="field-label">Dari Kantong</span>
+        <select id="vptFrom">${opts.map((o) => `<option value="${esc(o)}" ${sameText(o, fromDef) ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>
+      </label>
+      <label class="field"><span class="field-label">Ke Kantong</span>
+        <select id="vptTo">${opts.map((o) => `<option value="${esc(o)}" ${sameText(o, toDef) ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>
+      </label>
+      <label class="field"><span class="field-label">Nominal (Rp)</span><input id="vptAmt" type="number" min="1" required placeholder="150000" /></label>
+      <label class="field"><span class="field-label">Catatan (opsional)</span><input id="vptNote" type="text" placeholder="Top-up rutin" /></label>
+      <div class="form-actions">
+        <button type="button" class="btn btn-ghost" id="vptBack">Kembali</button>
+        <button type="submit" class="btn btn-primary" id="vptSubmit">Pindahkan Saldo</button>
+      </div>
+    </form>`;
+  openSheet(`⇄ Pindah Kantong · ${bankName}`, html, (body) => {
+    body.querySelector("#vptBack").addEventListener("click", () => openBankVaultSheet(bankName));
+    body.querySelector("#vpTrfForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const from = body.querySelector("#vptFrom").value;
+      const to = body.querySelector("#vptTo").value;
+      const amt = Number(body.querySelector("#vptAmt").value) || 0;
+      const note = body.querySelector("#vptNote").value.trim() || `Pindah saldo ${from} → ${to} #kantong`;
+      if (sameText(from, to)) return toast("Kantong asal dan tujuan harus berbeda.", "error");
+      if (!(amt > 0)) return toast("Nominal harus lebih dari 0.", "error");
+      body.querySelector("#vptSubmit").disabled = true;
+      try {
+        localRev++;
+        await executeWebTransfer(from, to, amt, todayIso(), note);
+        saveCache();
+        render();
+        toast(`Berhasil pindah ${fmtRpRaw(amt)} ✓`);
+        openBankVaultSheet(bankName);
+      } catch (err) {
+        toast("Gagal transfer: " + err.message, "error");
+        body.querySelector("#vptSubmit").disabled = false;
+      }
+    });
+  });
+}
+
+function openClaimPocketInterestForm(p) {
+  const acc = pocketAccountName(p);
+  const rawBal = accountBalances();
+  const k = Object.keys(rawBal).find((x) => sameText(x, acc));
+  const bal = k ? rawBal[k] : 0;
+  const est = estimateMonthlyInterest(bal, p.interestRatePa, p.taxRate, 30);
+  const html = `
+    <form class="form" id="claimIntForm">
+      <div class="vault-sim-box">
+        Saldo saat ini: <b>${esc(fmtRpRaw(bal))}</b><br>
+        Est. 30 hr (${p.interestRatePa}% − pajak ${p.taxRate}%): Kotor ${esc(fmtRpRaw(est.gross))} − Pajak ${esc(fmtRpRaw(est.tax))} = <b>+${esc(fmtRpRaw(est.net))}</b>
+      </div>
+      <label class="field"><span class="field-label">Nominal Bunga Bersih Diterima (Rp)</span>
+        <input id="ciAmt" type="number" min="1" required value="${est.net || ""}" />
+      </label>
+      <div class="form-actions">
+        <button type="button" class="btn btn-ghost" id="ciBack">Kembali</button>
+        <button type="submit" class="btn btn-primary" id="ciSave">✨ Catat Bunga</button>
+      </div>
+    </form>`;
+  openSheet(`✨ Catat Bunga · ${p.name}`, html, (body) => {
+    body.querySelector("#ciBack").addEventListener("click", () => openBankVaultSheet(p.bankName));
+    body.querySelector("#claimIntForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const amt = Number(body.querySelector("#ciAmt").value) || 0;
+      if (!(amt > 0)) return toast("Nominal bunga harus > 0.", "error");
+      body.querySelector("#ciSave").disabled = true;
+      try {
+        localRev++;
+        const ym = currentYM();
+        const tx = normalizeTx({
+          id: uuid(), tanggal: todayIso(), jam: new Date().toTimeString().slice(0, 5),
+          tipe: "Pemasukan", kategori: "Investasi", akun: acc,
+          merchant: `Bunga ${p.bankName}`,
+          deskripsi: `Bunga kantong ${p.name} (${p.interestRatePa}% p.a., pajak ${p.taxRate}%, ${ym}) #bunga`,
+          jumlah: amt, sumber: `pocket-interest:${p.id}:${ym}`,
+        });
+        upsertById(state.transactions, tx);
+        const updatedP = { ...p, lastInterestMonth: ym };
+        upsertById(state.bankPockets, updatedP);
+        if (state.url) {
+          await api.saveTx(tx);
+          await api.pocketUpsert(updatedP);
+        }
+        saveCache();
+        render();
+        toast(`✨ Bunga ${fmtRpRaw(amt)} berhasil dicatat!`);
+        openBankVaultSheet(p.bankName);
+      } catch (err) {
+        toast("Gagal mencatat bunga: " + err.message, "error");
+        body.querySelector("#ciSave").disabled = false;
+      }
+    });
+  });
+}
+
+function openBreakDepositForm(d) {
+  const html = `
+    <form class="form" id="breakDepForm">
+      <p style="font-size:13px;color:var(--muted);margin:0 0 10px">Pokok <b>${esc(fmtRpRaw(d.principal))}</b> akan dikembalikan ke <b>${esc(d.sourceAccount)}</b>. Isi bunga cair awal jika ada (atau 0).</p>
+      <label class="field"><span class="field-label">Bunga Cair Awal Bersih (Rp)</span><input id="bdInt" type="number" min="0" value="0" /></label>
+      <div class="form-actions">
+        <button type="button" class="btn btn-ghost" id="bdBack">Batal</button>
+        <button type="submit" class="btn btn-danger-soft" id="bdSave">Cairkan Awal</button>
+      </div>
+    </form>`;
+  openSheet(`Cairkan Awal · ${d.title}`, html, (body) => {
+    body.querySelector("#bdBack").addEventListener("click", () => openBankVaultSheet(d.bankName));
+    body.querySelector("#breakDepForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      body.querySelector("#bdSave").disabled = true;
+      const netInt = Math.max(0, Number(body.querySelector("#bdInt").value) || 0);
+      try {
+        localRev++;
+        const today = todayIso();
+        await executeWebTransfer(depositAccountName(d), d.sourceAccount, d.principal, today, `Pencairan Awal Deposito ${d.title} #deposito`);
+        if (netInt > 0) {
+          const tx = normalizeTx({
+            id: uuid(), tanggal: today, jam: new Date().toTimeString().slice(0, 5),
+            tipe: "Pemasukan", kategori: "Investasi", akun: d.sourceAccount,
+            merchant: `Bunga Deposito ${d.bankName}`, deskripsi: `Bunga cair awal ${d.title} #deposito`,
+            jumlah: netInt, sumber: `deposit-break:${d.id}`,
+          });
+          upsertById(state.transactions, tx);
+          if (state.url) await api.saveTx(tx);
+        }
+        const updated = { ...d, status: "BROKEN", earnedInterestNet: d.earnedInterestNet + netInt };
+        upsertById(state.bankDeposits, updated);
+        if (state.url) await api.depositUpsert(updated);
+        saveCache();
+        render();
+        toast(`Deposito "${d.title}" dicairkan ke ${d.sourceAccount}.`);
+        openBankVaultSheet(d.bankName);
+      } catch (err) {
+        toast("Gagal mencairkan: " + err.message, "error");
+        body.querySelector("#bdSave").disabled = false;
+      }
+    });
+  });
+}
+
+async function processDepositMaturityWeb(d, btn) {
+  if (btn) btn.disabled = true;
+  const y = calculateDepositYieldWeb(d);
+  const eventDate = d.maturityDate || todayIso();
+  const targetAcc = d.rolloverMode === "ARO_PLUS" ? depositAccountName(d) : d.sourceAccount;
+  try {
+    localRev++;
+    if (y.net >= 1) {
+      const tx = normalizeTx({
+        id: uuid(), tanggal: eventDate, jam: "08:00", tipe: "Pemasukan", kategori: "Investasi",
+        akun: targetAcc, merchant: `Bunga Deposito ${d.bankName}`,
+        deskripsi: `Bunga ${d.rolloverMode} ${d.title} (${d.tenorLabel}, ${d.interestRatePa}% - pajak ${d.taxRate}%) #deposito`,
+        jumlah: y.net, sumber: `deposit-mature:${d.id}:${eventDate}`,
+      });
+      upsertById(state.transactions, tx);
+      if (state.url) await api.saveTx(tx);
+    }
+    let updated;
+    if (d.rolloverMode === "ARO") {
+      updated = { ...d, startDate: eventDate, maturityDate: addDaysIso(eventDate, d.tenorDays), earnedInterestNet: d.earnedInterestNet + y.net };
+    } else if (d.rolloverMode === "ARO_PLUS") {
+      updated = { ...d, principal: d.principal + y.net, startDate: eventDate, maturityDate: addDaysIso(eventDate, d.tenorDays), earnedInterestNet: d.earnedInterestNet + y.net };
+    } else {
+      await executeWebTransfer(depositAccountName(d), d.sourceAccount, d.principal, eventDate, `Cair Pokok Deposito ${d.title} #deposito`);
+      updated = { ...d, status: "MATURED", earnedInterestNet: d.earnedInterestNet + y.net };
+    }
+    upsertById(state.bankDeposits, updated);
+    if (state.url) await api.depositUpsert(updated);
+    saveCache();
+    render();
+    toast(`✨ Jatuh tempo "${d.title}" selesai diproses!`);
+    openBankVaultSheet(d.bankName);
+  } catch (err) {
+    toast("Gagal memproses jatuh tempo: " + err.message, "error");
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function deleteDepositWeb(id) {
+  localRev++;
+  removeById(state.bankDeposits, id);
+  if (state.url) await safe(() => api.depositDelete(id));
+  saveCache();
+  render();
+  toast("Deposito dihapus.");
+  openBankVaultSheet(state.vaultBank);
+}
+
+// ---------------- Crypto Portfolio & Running Ticker ----------------
+async function fetchCryptoMarketQuotes({ force = false } = {}) {
+  if (!force && Date.now() - state.cryptoLastFetch < 90000 && Object.keys(state.cryptoQuotes).length > 0) {
+    return state.cryptoQuotes;
+  }
+  const catalog = window.CatalystCatalog ? window.CatalystCatalog.POPULAR_CRYPTO_CATALOG : [];
+  const wantedIds = new Set(catalog.map((c) => c.coinId));
+  state.crypto.forEach((h) => { if (h.coinId) wantedIds.add(h.coinId); });
+  const idsParam = [...wantedIds].join(",");
+  let quotes = {};
+  let source = "CoinGecko";
+
+  try {
+    const resp = await fetch(`https://api.coingecko.com/api/v3/coins/markets?vs_currency=idr&ids=${encodeURIComponent(idsParam)}&order=market_cap_desc&per_page=100&page=1&sparkline=false&price_change_percentage=24h`);
+    if (resp.ok) {
+      const arr = await resp.json();
+      if (Array.isArray(arr) && arr.length > 0) {
+        arr.forEach((m) => {
+          const id = String(m.id || "").toLowerCase();
+          const meta = window.CatalystCatalog ? window.CatalystCatalog.findCryptoMeta(id, m.symbol) : null;
+          quotes[id] = {
+            coinId: id,
+            symbol: meta ? meta.symbol : String(m.symbol || "").toUpperCase(),
+            name: meta ? meta.name : String(m.name || m.symbol || id),
+            priceIdr: Number(m.current_price) || 0,
+            change24hPct: Number(m.price_change_percentage_24h) || 0,
+            high24hIdr: Number(m.high_24h) || 0,
+            low24hIdr: Number(m.low_24h) || 0,
+            source: "CoinGecko",
+          };
+        });
+      }
+    }
+  } catch (e) { /* lanjut fallback Indodax */ }
+
+  if (Object.keys(quotes).length === 0) {
+    try {
+      const resp = await fetch("https://indodax.com/api/summaries");
+      if (resp.ok) {
+        const data = await resp.json();
+        const tickers = data && data.tickers ? data.tickers : {};
+        const prices24h = data && data.prices_24h ? data.prices_24h : {};
+        source = "Indodax";
+        catalog.forEach((meta) => {
+          const t = tickers[meta.indodaxPair];
+          if (!t) return;
+          const last = Number(t.last) || 0;
+          const high = Number(t.high) || 0;
+          const low = Number(t.low) || 0;
+          const prev24 = Number(prices24h[String(meta.indodaxPair || "").replace("_", "")]) || 0;
+          const pct24 = prev24 > 0 ? ((last - prev24) / prev24) * 100 : 0;
+          if (last > 0) {
+            quotes[meta.coinId] = {
+              coinId: meta.coinId,
+              symbol: meta.symbol,
+              name: meta.name,
+              priceIdr: last,
+              change24hPct: pct24,
+              high24hIdr: high,
+              low24hIdr: low,
+              source: "Indodax",
+            };
+          }
+        });
+      }
+    } catch (e) { /* abaikan bila offline */ }
+  }
+
+  if (Object.keys(quotes).length > 0) {
+    state.cryptoQuotes = { ...state.cryptoQuotes, ...quotes };
+    state.cryptoSource = source;
+    state.cryptoLastFetch = Date.now();
+    renderHeroTicker();
+    if (state.page === "crypto") renderCrypto();
+    if (state.page === "money") renderMoneyCryptoSummary();
+  }
+  return state.cryptoQuotes;
+}
+
+function cryptoTickerItems() {
+  const seen = new Set();
+  const list = [];
+  const catalog = window.CatalystCatalog ? window.CatalystCatalog.POPULAR_CRYPTO_CATALOG : [];
+
+  // 1) Utamakan koin milik pengguna terlebih dahulu (jika ada)
+  state.crypto.forEach((h) => {
+    const id = String(h.coinId || "").toLowerCase();
+    const meta = window.CatalystCatalog ? window.CatalystCatalog.findCryptoMeta(id, h.symbol) : null;
+    const q = state.cryptoQuotes[id];
+    const priceIdr = q && q.priceIdr > 0 ? q.priceIdr : (Number(h.avgBuyPriceIdr) || 0);
+    if (priceIdr <= 0) return;
+    const key = id || String(h.symbol || "").toUpperCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    list.push({
+      coinId: key,
+      symbol: (meta && meta.symbol) || String(h.symbol || "").toUpperCase(),
+      accent: (meta && meta.accent) || "#FDE68A",
+      priceIdr,
+      pct: q ? q.change24hPct : 0,
+      owned: true,
+    });
+  });
+
+  // 2) Lengkapi dengan koin-koin teratas dari katalog agar ticker kaya & selalu penuh melingkar
+  const MAX_TICKER_COINS = 24;
+  for (const c of catalog) {
+    if (list.length >= MAX_TICKER_COINS) break;
+    if (seen.has(c.coinId)) continue;
+    const q = state.cryptoQuotes[c.coinId];
+    if (!q || !(q.priceIdr > 0)) continue;
+    seen.add(c.coinId);
+    list.push({
+      coinId: c.coinId,
+      symbol: c.symbol,
+      accent: c.accent || "#E2E8F0",
+      priceIdr: q.priceIdr,
+      pct: q.change24hPct || 0,
+      owned: false,
+    });
+  }
+  return list;
+}
+
+function renderHeroTicker() {
+  const el = document.getElementById("heroTicker");
+  if (!el) return;
+  const items = cryptoTickerItems();
+  if (!items.length || state.receptionMode) {
+    el.classList.add("hidden");
+    el.innerHTML = "";
+    delete el.dataset.tickerSig;
+    return;
+  }
+
+  // Pastikan 1 grup selalu cukup panjang untuk layar lebar (PC ultrawide sekalipun) agar tidak pernah terpotong separuh
+  const minItemsPerGroup = 14;
+  const repeatCount = items.length < minItemsPerGroup ? Math.ceil(minItemsPerGroup / items.length) : 1;
+  const groupItems = [];
+  for (let r = 0; r < repeatCount; r++) groupItems.push(...items);
+
+  const sig = `${repeatCount}:${items.map((it) => it.coinId).join(",")}`;
+  const existingTrack = el.querySelector(".hero-ticker-track");
+  if (existingTrack && el.dataset.tickerSig === sig) {
+    // Update harga & persentase secara in-place supaya animasi marquee terus mengalir tanpa reset
+    const byId = new Map(items.map((it) => [it.coinId, it]));
+    el.querySelectorAll(".ticker-item[data-coin]").forEach((node) => {
+      const it = byId.get(node.dataset.coin);
+      if (!it) return;
+      const up = it.pct >= 0;
+      const priceEl = node.querySelector(".ticker-price");
+      const pctEl = node.querySelector(".ticker-pct");
+      if (priceEl) priceEl.textContent = fmtCryptoTickerPrice(it.priceIdr);
+      if (pctEl) {
+        pctEl.textContent = `${up ? "+" : ""}${it.pct.toFixed(1)}%`;
+        pctEl.className = `ticker-pct ${up ? "up" : "down"}`;
+      }
+    });
+    el.classList.remove("hidden");
+    return;
+  }
+
+  const groupHtml = groupItems.map((it) => {
+    const up = it.pct >= 0;
+    const pctStr = `${up ? "+" : ""}${it.pct.toFixed(1)}%`;
+    return `<span class="ticker-item" data-coin="${esc(it.coinId)}"><span class="ticker-dot" style="background:${esc(it.accent)}" aria-hidden="true"></span><span class="ticker-sym">${esc(it.symbol)}</span><span class="ticker-price">${esc(fmtCryptoTickerPrice(it.priceIdr))}</span><span class="ticker-pct ${up ? "up" : "down"}">${esc(pctStr)}</span></span><span class="ticker-sep" aria-hidden="true">•</span>`;
+  }).join("");
+
+  // Kecepatan konstan ~3.3 detik per item sehingga mulus dan mudah dibaca di HP maupun PC
+  const durationSec = Math.max(28, Math.round(groupItems.length * 3.3));
+  el.dataset.tickerSig = sig;
+  el.classList.remove("hidden");
+  el.innerHTML = `<div class="hero-ticker-track" style="--ticker-duration:${durationSec}s"><div class="hero-ticker-group">${groupHtml}</div><div class="hero-ticker-group" aria-hidden="true">${groupHtml}</div></div>`;
+}
+
+function cryptoPortfolioTotals() {
+  let totalValue = 0;
+  let totalCost = 0;
+  state.crypto.forEach((h) => {
+    const q = state.cryptoQuotes[h.coinId];
+    const price = q && q.priceIdr > 0 ? q.priceIdr : h.avgBuyPriceIdr;
+    totalValue += h.quantity * price;
+    totalCost += h.quantity * h.avgBuyPriceIdr;
+  });
+  const pnl = totalValue - totalCost;
+  const pnlPct = totalCost > 0 ? (pnl / totalCost) * 100 : 0;
+  return { totalValue, totalCost, pnl, pnlPct };
+}
+
+function renderMoneyCryptoSummary() {
+  const el = document.getElementById("moneyCryptoSummary");
+  if (!el) return;
+  const { totalValue, pnl, pnlPct } = cryptoPortfolioTotals();
+  if (!state.crypto.length) {
+    el.innerHTML = `<div class="hint">Belum ada aset crypto dicatat. Klik <b>Buka ›</b> untuk pantau harga live &amp; tambah aset.</div>`;
+    return;
+  }
+  const up = pnl >= 0;
+  el.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+      <div>
+        <div style="font-size:12px;color:var(--muted);font-weight:700">${state.crypto.length} aset · Total Nilai</div>
+        <div style="font-size:19px;font-weight:900">${esc(fmtRp(totalValue))}</div>
+      </div>
+      <div class="crypto-pnl ${up ? "up" : "down"}" style="font-size:13px">
+        ${up ? "▲ +" : "▼ "}${esc(fmtRp(Math.abs(pnl)))} (${up ? "+" : ""}${pnlPct.toFixed(1)}%)
+      </div>
+    </div>`;
+}
+
+function renderCrypto() {
+  const { totalValue, pnl, pnlPct } = cryptoPortfolioTotals();
+  const totalEl = document.getElementById("cryptoTotalIdr");
+  const pnlEl = document.getElementById("cryptoPnlBadge");
+  const cntEl = document.getElementById("cryptoCountBadge");
+  const srcEl = document.getElementById("cryptoSourceSub");
+  const rateEl = document.getElementById("cryptoRateLabel");
+
+  if (totalEl) totalEl.textContent = fmtRp(totalValue);
+  if (pnlEl) {
+    const up = pnl >= 0;
+    pnlEl.textContent = `PnL: ${up ? "+" : "-"}${fmtRp(Math.abs(pnl))} (${up ? "+" : ""}${pnlPct.toFixed(1)}%)`;
+  }
+  if (cntEl) cntEl.textContent = `${state.crypto.length} aset dimiliki`;
+  if (srcEl) srcEl.textContent = state.cryptoSource ? `Sumber: ${state.cryptoSource} · IDR` : "CoinGecko · Indodax IDR";
+  if (rateEl) rateEl.textContent = state.cryptoLastFetch ? "Diperbarui " + new Date(state.cryptoLastFetch).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) : "";
+
+  const qText = (state.cryptoSearch || "").trim().toLowerCase();
+  const holdingsEl = document.getElementById("cryptoHoldingsList");
+  const marketEl = document.getElementById("cryptoMarketList");
+  if (!holdingsEl || !marketEl) return;
+
+  const myRows = state.crypto.filter((h) => !qText || h.symbol.toLowerCase().includes(qText) || h.name.toLowerCase().includes(qText));
+  holdingsEl.innerHTML = myRows.length === 0
+    ? emptyState("🪙", qText ? "Tidak ada aset yang cocok." : "Belum ada aset crypto tersimpan.", `<br><button class="btn btn-primary btn-sm" type="button" data-action="add-crypto">+ Tambah Aset</button>`)
+    : myRows.map((h) => {
+        const meta = window.CatalystCatalog ? window.CatalystCatalog.findCryptoMeta(h.coinId, h.symbol) : null;
+        const quote = state.cryptoQuotes[h.coinId];
+        const price = quote && quote.priceIdr > 0 ? quote.priceIdr : h.avgBuyPriceIdr;
+        const val = h.quantity * price;
+        const cost = h.quantity * h.avgBuyPriceIdr;
+        const hpnl = val - cost;
+        const up = hpnl >= 0;
+        const accent = meta ? meta.accent : "#8E5BD8";
+        return `
+          <button type="button" class="crypto-row" data-crypto-edit="${esc(h.id)}">
+            <span class="crypto-badge" style="background:${accent}">${esc(h.symbol.slice(0, 4))}</span>
+            <div class="crypto-meta">
+              <b>${esc(h.name || h.symbol)}</b>
+              <small>${h.quantity} ${esc(h.symbol)} · Beli ${esc(fmtRp(h.avgBuyPriceIdr))}</small>
+            </div>
+            <div class="crypto-right">
+              <div class="crypto-val">${esc(fmtRp(val))}</div>
+              <div class="crypto-pnl ${up ? "up" : "down"}">${up ? "+" : "-"}${esc(fmtRp(Math.abs(hpnl)))}</div>
+            </div>
+          </button>`;
+      }).join("");
+
+  const catalog = window.CatalystCatalog ? window.CatalystCatalog.POPULAR_CRYPTO_CATALOG : [];
+  const marketRows = catalog.filter((c) => !qText || c.symbol.toLowerCase().includes(qText) || c.name.toLowerCase().includes(qText));
+  marketEl.innerHTML = marketRows.map((c) => {
+    const q = state.cryptoQuotes[c.coinId];
+    const price = q ? q.priceIdr : 0;
+    const pct = q ? q.change24hPct : 0;
+    const up = pct >= 0;
+    return `
+      <button type="button" class="crypto-row" data-crypto-add-coin="${esc(c.coinId)}">
+        <span class="crypto-badge" style="background:${c.accent}">${esc(c.symbol.slice(0, 4))}</span>
+        <div class="crypto-meta">
+          <b>${esc(c.name)} <span style="color:var(--muted);font-weight:700">(${esc(c.symbol)})</span></b>
+          <small>${q ? esc(q.source) : "Ketuk untuk muat harga / catat aset"}</small>
+        </div>
+        <div class="crypto-right">
+          <div class="crypto-val">${price > 0 ? esc(fmtCryptoRp(price)) : "—"}</div>
+          <div class="crypto-pnl ${up ? "up" : "down"}">${price > 0 ? `${up ? "+" : ""}${pct.toFixed(2)}% (24j)` : "Live"}</div>
+        </div>
+      </button>`;
+  }).join("");
+}
+
+function openCryptoForm(item = null, presetCoinId = null) {
+  const isEdit = !!item;
+  const catalog = window.CatalystCatalog ? window.CatalystCatalog.POPULAR_CRYPTO_CATALOG : [];
+  const preset = presetCoinId ? catalog.find((c) => c.coinId === presetCoinId) : null;
+  const seed = item || (preset ? { coinId: preset.coinId, symbol: preset.symbol, name: preset.name, quantity: 0, avgBuyPriceIdr: (state.cryptoQuotes[preset.coinId] || {}).priceIdr || 0, catatan: "" } : null);
+  const f = {
+    id: item ? item.id : uuid(),
+    coinId: seed ? seed.coinId : "bitcoin",
+    symbol: seed ? seed.symbol : "BTC",
+    name: seed ? seed.name : "Bitcoin",
+  };
+  const liveQuote = state.cryptoQuotes[f.coinId];
+  const initBuy = seed && seed.avgBuyPriceIdr > 0 ? seed.avgBuyPriceIdr : (liveQuote ? liveQuote.priceIdr : 0);
+
+  const html = `
+    <form class="form" id="cryptoForm" novalidate>
+      <label class="field"><span class="field-label">Pilih Koin</span>
+        <select id="crCoin" ${isEdit ? "disabled" : ""}>
+          ${catalog.map((c) => `<option value="${esc(c.coinId)}" ${c.coinId === f.coinId ? "selected" : ""}>${esc(c.symbol)} — ${esc(c.name)}</option>`).join("")}
+        </select>
+      </label>
+      <div class="row-2">
+        <label class="field"><span class="field-label">Jumlah Koin (${esc(f.symbol)})</span>
+          <input type="number" step="any" min="0" id="crQty" value="${seed && seed.quantity > 0 ? seed.quantity : ""}" placeholder="0.015" required /></label>
+        ${amountFieldHtml("crBuy", initBuy, "Harga Beli Rata2 / Koin (Rp)")}
+      </div>
+      <label class="field"><span class="field-label">Catatan (opsional)</span>
+        <input type="text" id="crNote" maxlength="120" value="${esc(seed ? seed.catatan : "")}" placeholder="Mis. Indodax / Binance / Cold Wallet" /></label>
+      <div class="form-error" role="alert"></div>
+      <div class="form-actions">
+        ${isEdit ? `<button type="button" class="btn btn-danger-soft" id="crDel"><svg class="ico"><use href="#i-trash"/></svg>Hapus</button>` : ""}
+        <button type="submit" class="btn btn-primary" id="crSave">${isEdit ? "Simpan Perubahan" : "Simpan Aset 🪙"}</button>
+      </div>
+    </form>`;
+
+  openSheet(isEdit ? `Edit ${f.symbol} 🪙` : "Tambah Aset Crypto 🪙", html, (body) => {
+    const form = body.querySelector("#cryptoForm");
+    const buyInput = body.querySelector("#crBuy");
+    const coinSel = body.querySelector("#crCoin");
+    bindAmountInput(buyInput);
+
+    if (coinSel && !isEdit) {
+      coinSel.addEventListener("change", () => {
+        const meta = catalog.find((c) => c.coinId === coinSel.value);
+        if (!meta) return;
+        f.coinId = meta.coinId; f.symbol = meta.symbol; f.name = meta.name;
+        const q = state.cryptoQuotes[meta.coinId];
+        if (q && q.priceIdr > 0) buyInput.value = formatAmountText(q.priceIdr);
+      });
+    }
+
+    if (isEdit) {
+      body.querySelector("#crDel").addEventListener("click", async (e) => {
+        const ok = await askConfirm(`Hapus aset ${item.symbol} dari portofolio?`);
+        if (!ok) return;
+        try {
+          await withBusy(e.currentTarget, "Menghapus...", async () => { ensureOnline(); await api.cryptoDelete(item.id); });
+          removeById(state.crypto, item.id);
+          closeSheet();
+          toast("Aset crypto dihapus 🗑️");
+          commitLocal();
+        } catch (err) { setFormError(form, err.message); }
+      });
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      setFormError(form, "");
+      const qty = Number(String(body.querySelector("#crQty").value || "").replace(",", "."));
+      const buy = readAmount(buyInput);
+      if (!(qty > 0)) return setFormError(form, "Jumlah koin harus lebih dari 0.");
+      const record = {
+        id: f.id,
+        coinId: f.coinId,
+        symbol: f.symbol,
+        name: f.name,
+        quantity: qty,
+        avgBuyPriceIdr: buy,
+        catatan: body.querySelector("#crNote").value.trim(),
+        alertHighIdr: item ? item.alertHighIdr : 0,
+        alertLowIdr: item ? item.alertLowIdr : 0,
+        alertEnabled: item ? item.alertEnabled : false,
+      };
+      try {
+        await withBusy(body.querySelector("#crSave"), "Menyimpan...", async () => { ensureOnline(); await api.cryptoUpsert(record); });
+        upsertById(state.crypto, normalizeCrypto(record));
+        closeSheet();
+        toast("Aset crypto tersimpan 🪙");
+        commitLocal();
+      } catch (err) { setFormError(form, err.message); }
+    });
+  });
 }
 
 function paymentsForDebt(debtId) {
@@ -2334,7 +4349,7 @@ function applyReceptionModeUi() {
   if (sideAddLabel) sideAddLabel.textContent = on ? "Catat Resepsi" : "Catat Transaksi";
   document.querySelectorAll(".side-link").forEach((b) => {
     const t = b.dataset.tab;
-    const hide = on && (t === "home" || t === "history" || t === "stats" || t === "money");
+    const hide = on && (t === "home" || t === "history" || t === "stats" || t === "money" || t === "crypto");
     b.classList.toggle("hidden", hide);
   });
   const quick = document.getElementById("sideQuickGroup");
@@ -3012,7 +5027,7 @@ async function scanBookWithGemini(file, targetMode) {
     }),
   });
   const data = await resp.json();
-  if (!resp.ok) throw new Error((data && data.error && data.error.message) || `Gemini HTTP ${resp.status}`);
+  if (!resp.ok) throw new Error(friendlyGeminiError(resp.status, (data && data.error && data.error.message) || ""));
   const txt = (((data.candidates || [])[0] || {}).content || {}).parts?.[0]?.text || "[]";
   const arr = JSON.parse(txt.replace(/^```json|```$/g, "").trim());
   return (Array.isArray(arr) ? arr : []).filter((x) => x && x.name).map((x) => ({
@@ -3245,182 +5260,232 @@ function maskUrl(url) {
 function renderSettings() {
   applyReceptionModeUi();
   const el = document.getElementById("settingsBody");
-  let installHtml;
-  if (isStandalone()) installHtml = `<span class="badge badge-ok">Terpasang ✓</span>`;
-  else if (deferredInstallPrompt) installHtml = `<button class="btn btn-primary btn-sm" type="button" data-action="install">Pasang</button>`;
-  else installHtml = "";
-  const installSub = isStandalone()
-    ? "Kamu sedang memakai versi terpasang."
-    : deferredInstallPrompt
-      ? "Pasang ke layar utama HP atau laptop supaya bisa dibuka seperti aplikasi."
-      : isIos()
-        ? "Di Safari: ketuk tombol Bagikan lalu pilih “Tambahkan ke Layar Utama”."
-        : "Buka lewat Chrome/Edge, lalu pilih menu ⋮ → “Instal aplikasi” / “Tambahkan ke layar utama”.";
-  const tgSub = state.telegram
-    ? "Memakai bot Telegram dari file konfigurasi."
-    : "Memakai bot yang terdaftar di Apps Script (kalau sudah diaktifkan dari aplikasi HP).";
   const customEnv = !!(state.envCfg && state.envCfg.url && state.envCfg.secret);
+  const local = isLocalMode();
+  const geminiBadge = `<span class="set-pill-badge ${state.geminiKey ? "active" : ""}">${state.geminiKey ? "Aktif ✓" : "Opsional"}</span>`;
+  const themeSegHtml = `
+    <div class="seg seg-full" id="themeSeg">
+      <button class="seg-btn ${state.theme === "system" ? "active" : ""}" type="button" data-theme-pick="system">🌗 Sistem</button>
+      <button class="seg-btn ${state.theme === "light" ? "active" : ""}" type="button" data-theme-pick="light">🌸 Terang</button>
+      <button class="seg-btn ${state.theme === "dark" ? "active" : ""}" type="button" data-theme-pick="dark">🌙 Gelap</button>
+    </div>`;
+
+  const appsSectionHtml = `
+    <section class="card set-group">
+      <h3>📱 Aplikasi &amp; Perangkat</h3>
+      ${isAndroidDevice() ? `
+      <div class="set-row">
+        <span class="set-ico"><svg class="ico"><use href="#i-download"/></svg></span>
+        <div class="set-text">
+          <div class="set-title">Aplikasi Android (APK v${APP_VERSION})</div>
+          <div class="set-sub">Versi aplikasi HP asli (scan struk kamera, MacroDroid otomatis, widget, biometrik · ${APK_SIZE_LABEL}).</div>
+        </div>
+        <button class="btn btn-primary btn-sm" type="button" data-action="download-apk">Unduh APK</button>
+      </div>` : ""}
+      <div class="set-row">
+        <span class="set-ico"><svg class="ico"><use href="#i-phone"/></svg></span>
+        <div class="set-text">
+          <div class="set-title">Aplikasi Web (PWA)</div>
+          <div class="set-sub">${isStandalone() ? "Versi web sudah terpasang di perangkat ini." : "Pasang versi web ini langsung ke layar utama seperti aplikasi."}</div>
+        </div>
+        ${isStandalone()
+          ? `<span class="set-pill-badge active">Terpasang ✓</span>`
+          : `<button class="btn btn-soft btn-sm" type="button" data-action="install">Pasang PWA</button>`}
+      </div>
+      ${document.fullscreenEnabled ? `
+      <div class="set-row">
+        <span class="set-ico"><svg class="ico"><use href="#${document.fullscreenElement ? "i-shrink" : "i-expand"}"/></svg></span>
+        <div class="set-text"><div class="set-title">Layar penuh</div><div class="set-sub">Tekan <kbd>F</kbd> atau <kbd>Esc</kbd> untuk keluar.</div></div>
+        <button class="btn btn-soft btn-sm" type="button" data-action="fullscreen">${document.fullscreenElement ? "Keluar" : "Aktifkan"}</button>
+      </div>` : ""}
+    </section>`;
 
   if (state.receptionMode) {
     const useSep = state.envLinkChoiceCustom !== undefined ? state.envLinkChoiceCustom : customEnv;
     el.innerHTML = `
       <section class="card set-group">
-        <h3>💌 Mode Resepsi Sedang Aktif</h3>
-        <p class="set-desc">Tab keuangan disembunyikan. Ketuk <b>Keuangan</b> di pojok kanan atas kapan saja untuk kembali ke pengaturan &amp; menu keuangan lengkap.</p>
-        <button class="btn btn-primary btn-block" type="button" data-goto="envelopes">Buka Buku Resepsi (Amplop &amp; Kado) →</button>
-      </section>
-
-      <section class="card set-group">
-        <h3>🔗 Pengaturan Link Resepsi</h3>
+        <h3>🔗 Link Spreadsheet Resepsi</h3>
         <label class="switch-row" style="cursor:pointer;gap:10px">
           <input type="radio" name="recLinkMode" value="same" ${!useSep ? "checked" : ""} style="width:18px;height:18px;flex:none" />
           <div class="switch-text">
-            <div class="switch-title">Pakai Link Sama (Keuangan Utama)</div>
-            <div class="switch-sub">Tersimpan aman terpisah di sheet <b>AmplopResepsi</b> &amp; <b>KadoDiberikan</b>.</div>
+            <div class="switch-title">${local ? "Simpan Lokal (Browser Ini)" : "Pakai Link Sama (Keuangan Utama)"}</div>
+            <div class="switch-sub">${local ? "Data amplop & kasih kado disimpan langsung di browser." : "Tab <b>AmplopResepsi</b> &amp; <b>KadoDiberikan</b> terpisah otomatis."}</div>
           </div>
         </label>
         <label class="switch-row" style="cursor:pointer;gap:10px">
           <input type="radio" name="recLinkMode" value="diff" ${useSep ? "checked" : ""} style="width:18px;height:18px;flex:none" />
           <div class="switch-text">
-            <div class="switch-title">Pakai Link / Spreadsheet Beda</div>
-            <div class="switch-sub">Pakai URL Apps Script &amp; Google Sheet ke-2 khusus Resepsi.</div>
+            <div class="switch-title">Pakai Spreadsheet Khusus Resepsi</div>
+            <div class="switch-sub">Gunakan Apps Script &amp; Google Sheet khusus Resepsi.</div>
           </div>
         </label>
         ${useSep ? `
           <form class="form" id="recInlineCfg" style="margin-top:10px" novalidate>
+            <div class="setup-quick-row" style="margin-bottom:8px">
+              <button type="button" class="btn btn-soft btn-sm" data-action="copy-code-gs">📋 Salin Code.gs</button>
+              <a class="btn btn-ghost btn-sm" href="https://sheets.new" target="_blank" rel="noopener noreferrer">🌐 Sheets Baru</a>
+            </div>
             <label class="field"><span class="field-label">URL Web App Khusus Resepsi</span>
               <input type="url" id="recUrl" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(state.envCfg ? state.envCfg.url : "")}" /></label>
-            <label class="field"><span class="field-label">Webhook Secret Resepsi</span>
-              <input type="password" id="recSecret" placeholder="secret resepsi" value="${esc(state.envCfg ? state.envCfg.secret : "")}" /></label>
+            <label class="field"><span class="field-label">Secret Resepsi (min. 8 karakter)</span>
+              <div class="setup-secret-wrap">
+                <input type="text" id="recSecret" placeholder="secret resepsi" value="${esc(state.envCfg ? state.envCfg.secret : "")}" />
+                <button type="button" class="setup-eye-btn" data-action="gen-rec-secret" title="Acak secret" aria-label="Acak secret">🎲</button>
+              </div>
+            </label>
             <div class="form-error" id="recCfgErr" role="alert"></div>
             <div class="form-actions">
-              <button type="submit" class="btn btn-primary btn-sm">Simpan Link &amp; Muat Data</button>
+              <button type="submit" class="btn btn-primary btn-sm">Hubungkan &amp; Simpan</button>
             </div>
           </form>` : ""}
+        <div class="set-row" style="margin-top:6px">
+          <span class="set-ico"><svg class="ico"><use href="#i-gift"/></svg></span>
+          <div class="set-text"><div class="set-title">Buka Buku Resepsi</div><div class="set-sub">${state.envelopes.length} amplop masuk · ${state.gifts.length} kasih kado</div></div>
+          <button class="btn btn-soft btn-sm" type="button" data-goto="envelopes">Buka</button>
+        </div>
       </section>
 
       <section class="card set-group">
-        <h3>📷 Scan Buku Lama (Gemini AI)</h3>
-        <p class="set-desc">${state.geminiKey ? "Gemini Key aktif ✓ Siap membaca foto halaman buku lama di browser." : "Opsional: isi Gemini API Key (aistudio.google.com) agar bisa scan foto buku lama langsung dari Web."}</p>
-        <form class="form" id="recGeminiForm" novalidate>
-          <label class="field"><span class="field-label">Gemini API Key</span>
-            <input type="password" id="recGeminiKey" placeholder="AIzaSy..." value="${esc(state.geminiKey || "")}" /></label>
-          <div class="form-actions">
-            <button type="submit" class="btn btn-soft btn-sm">Simpan Gemini Key</button>
-          </div>
-        </form>
-      </section>
-
-      <section class="card set-group">
-        <h3>📲 Tampilan &amp; Sinkronisasi Resepsi</h3>
+        <h3>🎨 Tampilan &amp; AI</h3>
+        ${themeSegHtml}
         <div class="switch-row">
           <div class="switch-text"><div class="switch-title">Sembunyikan nominal</div><div class="switch-sub">Ganti angka rupiah menjadi •••</div></div>
           <label class="switch"><input type="checkbox" data-setting="hide" ${state.hide ? "checked" : ""} /><span class="track"></span></label>
         </div>
+        <details class="set-acc">
+          <summary>
+            <span class="set-ico"><svg class="ico"><use href="#i-camera"/></svg></span>
+            <span class="set-text"><span class="set-title" style="display:block">Scan Buku Lama (Gemini AI)</span><span class="set-sub">${state.geminiKey ? "Siap membaca foto buku tamu" : "Isi API Key gratis dari aistudio.google.com"}</span></span>
+            ${geminiBadge}
+          </summary>
+          <div class="set-acc-body">
+            <form class="form" id="recGeminiForm" novalidate>
+              <label class="field"><span class="field-label">Gemini API Key</span>
+                <input type="password" id="recGeminiKey" placeholder="AIzaSy..." value="${esc(state.geminiKey || "")}" /></label>
+              <div class="form-actions">
+                <button type="submit" class="btn btn-soft btn-sm">Simpan Gemini Key</button>
+              </div>
+            </form>
+          </div>
+        </details>
+      </section>
+
+      ${appsSectionHtml}
+
+      <section class="card set-group">
+        <h3>🔗 Sinkronisasi &amp; Data</h3>
+        ${!local || customEnv ? `
         <div class="set-row">
           <span class="set-ico"><svg class="ico"><use href="#i-refresh"/></svg></span>
           <div class="set-text"><div class="set-title">Sinkronkan sekarang</div><div class="set-sub">${state.loadedAt ? "Terakhir: " + esc(new Date(state.loadedAt).toLocaleString("id-ID")) : "Belum tersinkron"}</div></div>
           <button class="btn btn-soft btn-sm" type="button" data-action="refresh">Sync</button>
-        </div>
-        ${installHtml ? `
-        <div class="set-row">
-          <span class="set-ico"><svg class="ico"><use href="#i-phone"/></svg></span>
-          <div class="set-text"><div class="set-title">Pasang di perangkat</div><div class="set-sub">${esc(installSub)}</div></div>
-          ${installHtml}
         </div>` : ""}
         <div class="set-row">
           <span class="set-ico"><svg class="ico"><use href="#i-logout"/></svg></span>
-          <div class="set-text"><div class="set-title">Putuskan koneksi</div><div class="set-sub">Hapus konfigurasi dari browser ini.</div></div>
-          <button class="btn btn-danger-soft btn-sm" type="button" data-action="disconnect">Putuskan</button>
+          <div class="set-text"><div class="set-title">${local ? "Keluar & Reset" : "Putuskan koneksi"}</div><div class="set-sub">Hapus konfigurasi &amp; data di browser ini.</div></div>
+          <button class="btn btn-danger-soft btn-sm" type="button" data-action="disconnect">${local ? "Reset" : "Putuskan"}</button>
         </div>
       </section>`;
     return;
   }
 
+  // Mode Keuangan: Ringkas, bersih, dukung Mode Lokal + Cloud + Unduh APK & PWA
   el.innerHTML = `
     <section class="card set-group">
-      <h3>💌 Resepsi (Amplop &amp; Kado)</h3>
-      <div class="set-row">
-        <span class="set-ico"><svg class="ico"><use href="#i-gift"/></svg></span>
-        <div class="set-text"><div class="set-title">Buka Buku Resepsi (Amplop &amp; Kado)</div><div class="set-sub">${state.envelopes.length} masuk · ${state.gifts.length} kasih kado (pilih 'Resepsi' di pojok kanan atas untuk Mode Resepsi khusus)</div></div>
-        <button class="btn btn-soft btn-sm" type="button" data-goto="envelopes">Buka</button>
-      </div>
-    </section>
-
-    <section class="card set-group">
-      <h3>🎨 Tampilan</h3>
-      <p class="set-desc">Tema lucu &amp; lembut, bisa terang atau gelap.</p>
-      <div class="seg seg-full" id="themeSeg">
-        <button class="seg-btn ${state.theme === "system" ? "active" : ""}" type="button" data-theme-pick="system">🌗 Otomatis</button>
-        <button class="seg-btn ${state.theme === "light" ? "active" : ""}" type="button" data-theme-pick="light">🌸 Terang</button>
-        <button class="seg-btn ${state.theme === "dark" ? "active" : ""}" type="button" data-theme-pick="dark">🌙 Gelap</button>
-      </div>
+      <h3>🎨 Umum</h3>
+      ${themeSegHtml}
       <div class="switch-row">
         <div class="switch-text"><div class="switch-title">Sembunyikan nominal</div><div class="switch-sub">Nominal diganti ••• di semua halaman.</div></div>
         <label class="switch"><input type="checkbox" data-setting="hide" ${state.hide ? "checked" : ""} aria-label="Sembunyikan saldo" /><span class="track"></span></label>
       </div>
+      ${!local ? `
+      <div class="switch-row">
+        <div class="switch-text"><div class="switch-title">Notifikasi Telegram</div><div class="switch-sub">Kirim notifikasi saat catat transaksi dari web.</div></div>
+        <label class="switch"><input type="checkbox" data-setting="notify" ${state.notify ? "checked" : ""} aria-label="Kirim notifikasi Telegram" /><span class="track"></span></label>
+      </div>` : ""}
     </section>
 
     <section class="card set-group">
-      <h3>📲 Aplikasi</h3>
+      <h3>☁️ Koneksi &amp; AI</h3>
+      ${local ? `
       <div class="set-row">
         <span class="set-ico"><svg class="ico"><use href="#i-phone"/></svg></span>
-        <div class="set-text"><div class="set-title">Pasang di perangkat</div><div class="set-sub">${esc(installSub)}</div></div>
-        ${installHtml}
-      </div>
-      ${document.fullscreenEnabled ? `
-      <div class="set-row">
-        <span class="set-ico"><svg class="ico"><use href="#${document.fullscreenElement ? "i-shrink" : "i-expand"}"/></svg></span>
-        <div class="set-text"><div class="set-title">Layar penuh</div><div class="set-sub">Sembunyikan bilah browser &amp; taskbar. Tekan <kbd>F</kbd> atau <kbd>Esc</kbd> untuk keluar.</div></div>
-        <button class="btn btn-soft btn-sm" type="button" data-action="fullscreen">${document.fullscreenElement ? "Keluar" : "Aktifkan"}</button>
-      </div>` : ""}
+        <div class="set-text">
+          <div class="set-title">Mode Database Lokal <span class="set-pill-badge active" style="margin-left:4px">Offline</span></div>
+          <div class="set-sub">Data tersimpan di browser ini. Hubungkan Google Sheet kapan saja untuk sinkron ke HP.</div>
+        </div>
+        <button class="btn btn-primary btn-sm" type="button" data-action="open-connect-cloud">Hubungkan</button>
+      </div>` : `
       <div class="set-row">
         <span class="set-ico"><svg class="ico"><use href="#i-refresh"/></svg></span>
-        <div class="set-text"><div class="set-title">Sinkronkan sekarang</div><div class="set-sub">${state.loadedAt ? "Terakhir: " + esc(new Date(state.loadedAt).toLocaleString("id-ID")) : "Belum pernah tersinkron"}</div></div>
-        <button class="btn btn-soft btn-sm" type="button" data-action="refresh">Sync</button>
-      </div>
+        <div class="set-text"><div class="set-title">Google Sheet</div><div class="set-sub">${esc(maskUrl(state.url || (customEnv ? state.envCfg.url : "")))}${state.loadedAt ? " · " + esc(new Date(state.loadedAt).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })) : ""}</div></div>
+        <div class="set-actions">
+          <button class="btn btn-soft btn-sm" type="button" data-action="refresh">Sync</button>
+          <button class="btn btn-ghost btn-sm" type="button" data-action="switch-local" title="Simpan lokal tanpa putus data">Lokal</button>
+        </div>
+      </div>`}
+      <details class="set-acc">
+        <summary>
+          <span class="set-ico"><svg class="ico"><use href="#i-sparkle"/></svg></span>
+          <span class="set-text"><span class="set-title" style="display:block">Gemini AI</span><span class="set-sub">${state.geminiKey ? "Scan struk & suara AI aktif" : "Opsional untuk scan struk & suara AI"}</span></span>
+          ${geminiBadge}
+        </summary>
+        <div class="set-acc-body">
+          <form class="form" id="recGeminiForm" novalidate>
+            <label class="field"><span class="field-label">Gemini API Key (gratis di aistudio.google.com)</span>
+              <input type="password" id="recGeminiKey" placeholder="AIzaSy..." value="${esc(state.geminiKey || "")}" /></label>
+            <div class="form-actions">
+              <button type="submit" class="btn btn-soft btn-sm">Simpan Gemini Key</button>
+            </div>
+          </form>
+        </div>
+      </details>
     </section>
 
-    <section class="card set-group">
-      <h3>🔔 Notifikasi Telegram</h3>
-      <div class="switch-row">
-        <div class="switch-text"><div class="switch-title">Kirim notifikasi untuk transaksi dari web</div><div class="switch-sub">${esc(tgSub)}</div></div>
-        <label class="switch"><input type="checkbox" data-setting="notify" ${state.notify ? "checked" : ""} aria-label="Kirim notifikasi Telegram" /><span class="track"></span></label>
-      </div>
-    </section>
+    ${appsSectionHtml}
 
     <section class="card set-group">
-      <h3>📄 Laporan Bulanan</h3>
-      <p class="set-desc">Unduh ringkasan &amp; daftar transaksi bulan ${esc(monthLabel(state.month))}.</p>
-      <div class="set-actions">
-        <button class="btn btn-soft btn-sm" type="button" data-download="pdf">📄 PDF</button>
-        <button class="btn btn-soft btn-sm" type="button" data-download="csv">📊 CSV</button>
-        <button class="btn btn-ghost btn-sm" type="button" data-goto="history">Pilih bulan lain</button>
-      </div>
-    </section>
-
-    <section class="card set-group">
-      <h3>🔗 Koneksi</h3>
+      <h3>📂 Data &amp; Backup</h3>
       <div class="set-row">
-        <span class="set-ico"><svg class="ico"><use href="#i-wallet"/></svg></span>
-        <div class="set-text"><div class="set-title">Apps Script Web App</div><div class="set-sub">${esc(maskUrl(state.url || (customEnv ? state.envCfg.url : "")))}</div></div>
+        <span class="set-ico"><svg class="ico"><use href="#i-download"/></svg></span>
+        <div class="set-text"><div class="set-title">Laporan ${esc(monthLabel(state.month))}</div><div class="set-sub">Ekspor ringkasan transaksi bulan ini.</div></div>
+        <div class="set-actions">
+          <button class="btn btn-soft btn-sm" type="button" data-download="pdf">PDF</button>
+          <button class="btn btn-soft btn-sm" type="button" data-download="csv">CSV</button>
+        </div>
+      </div>
+      <div class="set-row">
+        <span class="set-ico"><svg class="ico"><use href="#i-copy"/></svg></span>
+        <div class="set-text"><div class="set-title">Backup &amp; Pulihkan (.json)</div><div class="set-sub">Kompatibel dengan file backup aplikasi Catalyst Android.</div></div>
+        <div class="set-actions">
+          <button class="btn btn-soft btn-sm" type="button" data-action="export-backup">Ekspor</button>
+          <button class="btn btn-ghost btn-sm" type="button" data-action="import-backup">Impor</button>
+        </div>
       </div>
       <div class="set-row">
         <span class="set-ico"><svg class="ico"><use href="#i-logout"/></svg></span>
-        <div class="set-text"><div class="set-title">Putuskan koneksi</div><div class="set-sub">Hapus konfigurasi &amp; data tersimpan dari browser ini.</div></div>
-        <button class="btn btn-danger-soft btn-sm" type="button" data-action="disconnect">Putuskan</button>
+        <div class="set-text"><div class="set-title">${local ? "Keluar & Reset Lokal" : "Putuskan koneksi"}</div><div class="set-sub">Hapus konfigurasi &amp; data di browser ini lalu kembali ke halaman awal.</div></div>
+        <button class="btn btn-danger-soft btn-sm" type="button" data-action="disconnect">${local ? "Reset" : "Putuskan"}</button>
       </div>
     </section>
 
-    <p class="foot">Catalyst Web v${APP_VERSION} · data sinkron dengan aplikasi HP lewat Apps Script.<br>
-      Scan foto struk kamera tetap tersedia di aplikasi HP.</p>`;
+    <p class="foot">Catalyst Web v${APP_VERSION} · ${local ? "Mode Database Lokal (Offline)" : "Sinkron penuh dengan aplikasi Android"}.</p>`;
 }
 
 // ---------------- UI: sheet, toast, konfirmasi ----------------
 let sheetOpen = false;
 let lastFocus = null;
+let sheetCleanup = null;
+
+function setSheetCleanup(fn) {
+  if (typeof sheetCleanup === "function") {
+    try { sheetCleanup(); } catch (e) { /* abaikan */ }
+  }
+  sheetCleanup = typeof fn === "function" ? fn : null;
+}
 
 function openSheet(title, html, onMount, { wide = false } = {}) {
+  setSheetCleanup(null);
   const root = document.getElementById("sheet");
   root.querySelector(".sheet").classList.toggle("sheet-wide", wide);
   document.getElementById("sheetTitle").textContent = title;
@@ -3440,6 +5505,7 @@ function openSheet(title, html, onMount, { wide = false } = {}) {
 }
 
 function hideSheet() {
+  setSheetCleanup(null);
   sheetOpen = false;
   document.getElementById("sheet").classList.add("hidden");
   document.getElementById("sheetBody").innerHTML = "";
@@ -3530,8 +5596,8 @@ function amountFieldHtml(id, value, label = "Jumlah", extraClass = "") {
 
 function pickGroup(id, items, selected) {
   return `<div class="chip-grid" id="${id}" role="radiogroup">${items.map((it) => `
-    <button type="button" class="pick ${sameText(it.value, selected) ? "active" : ""}" data-value="${esc(it.value)}" role="radio" aria-checked="${sameText(it.value, selected)}">
-      ${it.emoji ? `<span class="emo" aria-hidden="true">${it.emoji}</span>` : ""}${it.dot ? `<span class="dot" style="background:${it.dot}"></span>` : ""}${esc(it.label || it.value)}
+    <button type="button" class="pick ${it.isAccount ? "pick-acct " : ""}${sameText(it.value, selected) ? "active" : ""}" data-value="${esc(it.value)}" role="radio" aria-checked="${sameText(it.value, selected)}">
+      ${it.logoHtml ? it.logoHtml : (it.emoji ? `<span class="emo" aria-hidden="true">${it.emoji}</span>` : (it.dot ? `<span class="dot" style="background:${it.dot}"></span>` : ""))}${esc(it.label || it.value)}
     </button>`).join("")}</div>`;
 }
 function bindPickGroup(root, id, onChange) {
@@ -3545,7 +5611,7 @@ function bindPickGroup(root, id, onChange) {
 }
 function categoryItems() { return CATEGORY_LIST.map((c) => ({ value: c, emoji: categoryStyle(c).emoji })); }
 function accountItems(names = allAccountNames()) {
-  return names.map((a) => ({ value: a, dot: accountStyle(a).from }));
+  return names.map((a) => ({ value: a, isAccount: true, logoHtml: accountLogoHtml(a, 18) }));
 }
 
 function merchantDatalist() {
@@ -3557,36 +5623,370 @@ function merchantDatalist() {
   return seen;
 }
 
-// ---------------- Menu tambah (FAB) & Suara AI ----------------
+// ---------------- Menu tambah (FAB), Scan Struk AI & Suara AI ----------------
 function openAddMenu() {
   if (state.receptionMode) return state.envTab === "out" ? openGiftForm() : openEnvelopeForm();
   openSheet("Tambah apa hari ini? ✨", `
     <div class="action-list">
+      <button class="action-row" type="button" data-add="scan"><span class="emo" style="--cbg:#E0F2FE" aria-hidden="true">📷</span><div><b>Scan Struk / Bukti Transfer AI</b><span>Kamera langsung, unggah gambar, tempel foto, atau teks</span></div></button>
       <button class="action-row" type="button" data-add="voice"><span class="emo" style="--cbg:#D1FAE5" aria-hidden="true">🎙️</span><div><b>Catat Suara AI / Cepat</b><span>Bicara atau ketik kalimat transaksi otomatis</span></div></button>
       <button class="action-row" type="button" data-add="Pengeluaran"><span class="emo" style="--cbg:#FFE4E6" aria-hidden="true">🛍️</span><div><b>Catat Pengeluaran</b><span>Belanja, makan, tagihan, dll.</span></div></button>
       <button class="action-row" type="button" data-add="Pemasukan"><span class="emo" style="--cbg:#D1FAE5" aria-hidden="true">💰</span><div><b>Catat Pemasukan</b><span>Gaji, bonus, uang masuk lainnya</span></div></button>
       <button class="action-row" type="button" data-add="transfer"><span class="emo" style="--cbg:#EFE4FF" aria-hidden="true">🔁</span><div><b>Pindah Saldo</b><span>Transfer antar akun / dompet</span></div></button>
       <button class="action-row" type="button" data-add="envelope"><span class="emo" style="--cbg:#FCE7F3" aria-hidden="true">💌</span><div><b>Catat Amplop Resepsi</b><span>Buku tamu, nama, alamat &amp; nominal amplop</span></div></button>
-    </div>
-    <p class="sheet-foot-note">📷 Scan struk kamera &amp; Gemini AI tersedia lengkap di aplikasi Android.</p>`);
+    </div>`);
 }
 
 function matchWalletWeb(text) {
+  if (window.CatalystCatalog) return window.CatalystCatalog.matchWallet(text);
   const clean = String(text || "").trim();
   if (!clean) return null;
-  const lower = clean.toLowerCase();
-  if (lower.includes("dana")) return "DANA";
-  if (lower.includes("gopay") || lower.includes("go-pay") || lower.includes("gojek")) return "GoPay";
-  if (/\bovo\b/i.test(lower)) return "OVO";
-  if (lower.includes("shopeepay") || lower.includes("shopee pay")) return "ShopeePay";
-  if (lower.includes("kartu kredit") || lower.includes("credit card")) return "Kartu Kredit";
-  if (lower.includes("bca") || lower.includes("mybca")) return "BCA";
-  if (lower.includes("mandiri") || lower.includes("livin")) return "Mandiri";
-  if (/\bbri\b|brimo/i.test(lower)) return "BRI";
-  if (/\bbni\b|wondr/i.test(lower)) return "BNI";
-  if (lower.includes("tunai") || /\bcash\b/i.test(lower)) return "Tunai";
-  if (/(seabank|jago|bsi|cimb|octo|permata|jenius|neobank|flip|btn|danamon|ocbc|panin|maybank|allobank|linkaja|lainnya)/i.test(lower)) return "Lainnya";
   return null;
+}
+
+function normalizeAiParsedTx(rawObj, fallbackText = "", sumber = "scan-ai") {
+  const obj = rawObj && typeof rawObj === "object" ? rawObj : {};
+  const matchedWallet = matchWalletWeb(obj.akun) || matchWalletWeb(fallbackText) || (obj.akun ? String(obj.akun).trim() : "");
+  const rawTotal = Number(String(obj.total || 0).replace(/[^\d.]/g, "")) || 0;
+  const tipe = sameText(obj.tipe, "Pemasukan") ? "Pemasukan" : "Pengeluaran";
+  const kat = CATEGORY_LIST.find((c) => sameText(c, obj.kategori)) || (tipe === "Pemasukan" ? "Gaji" : "Lainnya");
+  const tgl = parseIso(obj.tanggal) ? String(obj.tanggal).trim() : todayIso();
+  return {
+    id: uuid(),
+    tipe,
+    kategori: kat,
+    akun: matchedWallet || "Tunai",
+    merchant: String(obj.merchant || "").trim().slice(0, 80) || kat,
+    deskripsi: String(obj.deskripsi || fallbackText || "").trim().slice(0, 140),
+    jumlah: Math.round(rawTotal),
+    tanggal: tgl,
+    jam: nowHms(),
+    sumber,
+  };
+}
+
+async function compressImageFileToJpeg(fileOrBlob, maxDim = 1600, quality = 0.85) {
+  const dataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("Gagal membaca gambar."));
+    reader.readAsDataURL(fileOrBlob);
+  });
+  const img = await new Promise((resolve, reject) => {
+    const im = new Image();
+    im.onload = () => resolve(im);
+    im.onerror = () => reject(new Error("Format gambar tidak dikenali browser."));
+    im.src = dataUrl;
+  });
+  let w = img.naturalWidth || img.width || 800;
+  let h = img.naturalHeight || img.height || 600;
+  if (w > maxDim || h > maxDim) {
+    const scale = maxDim / Math.max(w, h);
+    w = Math.max(1, Math.round(w * scale));
+    h = Math.max(1, Math.round(h * scale));
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(img, 0, 0, w, h);
+  const jpegUrl = canvas.toDataURL("image/jpeg", quality);
+  return {
+    dataUrl: jpegUrl,
+    base64: jpegUrl.split(",")[1] || "",
+    mimeType: "image/jpeg",
+  };
+}
+
+function friendlyGeminiError(status, rawMsg) {
+  const msg = String(rawMsg || "");
+  const lower = msg.toLowerCase();
+  if (lower.includes("reported as leaked") || lower.includes("leaked")) {
+    return "API Key Gemini ini sudah diblokir Google karena terdeteksi bocor. Buat API Key baru gratis di aistudio.google.com/apikey lalu ganti di Pengaturan → Gemini AI Key.";
+  }
+  if (lower.includes("api_key_invalid") || lower.includes("api key not valid") || (status === 400 && lower.includes("api key"))) {
+    return "API Key Gemini tidak valid. Periksa atau buat kunci baru di aistudio.google.com/apikey lalu simpan di Pengaturan.";
+  }
+  if (status === 429 || lower.includes("quota") || lower.includes("resource_exhausted")) {
+    return "Kuota Gemini AI sedang penuh sementara. Coba lagi sebentar lagi.";
+  }
+  if (status === 403) {
+    return "Akses Gemini AI ditolak (403). Periksa atau ganti API Key Gemini di Pengaturan.";
+  }
+  return msg || `Gemini HTTP ${status}`;
+}
+
+async function callGeminiJson(parts, temperature = 0.1) {
+  const key = state.geminiKey || loadGeminiKey();
+  if (!key) throw new Error("Isi Gemini API Key di Pengaturan untuk memakai AI Gemini.");
+  const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      contents: [{ parts }],
+      generationConfig: { temperature, responseMimeType: "application/json", thinkingConfig: { thinkingBudget: 0 } },
+    }),
+  });
+  const data = await resp.json();
+  if (!resp.ok) throw new Error(friendlyGeminiError(resp.status, (data && data.error && data.error.message) || ""));
+  const txt = (((data.candidates || [])[0] || {}).content || {}).parts?.[0]?.text || "{}";
+  return JSON.parse(txt.replace(/^```json|^```|```$/gm, "").trim());
+}
+
+async function parseReceiptImageWithGemini(base64, mimeType = "image/jpeg") {
+  const prompt = [
+    "Kamu adalah asisten keuangan yang mengekstrak data dari foto struk belanja ATAU gambar bukti transfer M-Banking / E-Wallet Indonesia (seperti DANA, GoPay, OVO, ShopeePay, BCA, BRImo/BRI, Livin Mandiri, BNI/Wondr, SeaBank, Bank Jago, Krom Bank, Blu, BSI, CIMB OCTO, Flip, Jenius, Permata, BTN, NeoBank, QRIS, BI-FAST).",
+    "Perhatikan logo, header, warna khas, atau teks aplikasi pengirim untuk mendeteksi dompet/bank sumber dana.",
+    `Tanggal default jika tidak terbaca: ${todayIso()}.`,
+    "Balas HANYA dengan JSON valid dengan skema:",
+    `{"merchant": string, "tanggal": "yyyy-MM-dd", "total": number, "kategori": "Makanan|Belanja|Transportasi|Kesehatan|Hiburan|Tagihan|Gaji|Bonus|Lainnya", "deskripsi": string, "tipe": "Pengeluaran|Pemasukan", "akun": string}`,
+  ].join("\n");
+  const raw = await callGeminiJson([{ text: prompt }, { inlineData: { mimeType, data: base64 } }], 0.1);
+  return normalizeAiParsedTx(raw, "", "scan-ai");
+}
+
+async function parseReceiptTextWeb(rawText) {
+  const clean = String(rawText || "").trim();
+  if (!clean) throw new Error("Teks bukti transfer masih kosong.");
+  const key = state.geminiKey || loadGeminiKey();
+  if (key) {
+    try {
+      const prompt = [
+        "Ekstrak data transaksi dari teks bukti transfer M-Banking / E-Wallet / struk belanja Indonesia berikut:",
+        `"""${clean}"""`,
+        `Tanggal default jika tidak terbaca: ${todayIso()}.`,
+        `Balas JSON: {"merchant": string, "tanggal": "yyyy-MM-dd", "total": number, "kategori": "Makanan|Belanja|Transportasi|Kesehatan|Hiburan|Tagihan|Gaji|Bonus|Lainnya", "deskripsi": string, "tipe": "Pengeluaran|Pemasukan", "akun": string}`,
+      ].join("\n");
+      const raw = await callGeminiJson([{ text: prompt }], 0.1);
+      const parsed = normalizeAiParsedTx(raw, clean, "scan-ai");
+      if (parsed.jumlah > 0) return { tx: parsed, usedAi: true };
+    } catch (e) { /* fallback ke parser lokal */ }
+  }
+  const local = parseVoiceCommandWeb(clean);
+  local.sumber = "scan-text";
+  return { tx: local, usedAi: false };
+}
+
+function openScanReceiptModal() {
+  let mode = "photo"; // "photo" | "camera" | "text"
+  let activeStream = null;
+  let parsed = null;
+  let lastImgUrl = "";
+
+  const stopCamera = () => {
+    if (activeStream) {
+      try { activeStream.getTracks().forEach((tr) => tr.stop()); } catch (e) {}
+      activeStream = null;
+    }
+  };
+
+  const hasKey = !!(state.geminiKey || loadGeminiKey());
+  const html = `
+    <div class="form">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+        <span class="ai-status-pill ${hasKey ? "" : "local"}">${hasKey ? "✨ Gemini Vision AI Aktif" : "⚠️ Gemini Key Belum Diisi"}</span>
+        ${!hasKey ? `<button type="button" class="link-btn-plain" id="scanOpenCfgBtn">Atur di Pengaturan ›</button>` : ""}
+      </div>
+      <div class="seg seg-full" id="scanModeTabs" style="margin-bottom:10px">
+        <button type="button" class="seg-btn active" data-scan-tab="photo">🖼️ Foto / Tempel</button>
+        <button type="button" class="seg-btn" data-scan-tab="camera">📷 Kamera Live</button>
+        <button type="button" class="seg-btn" data-scan-tab="text">📋 Teks Transfer</button>
+      </div>
+
+      <div id="scanPanePhoto">
+        <label class="scan-drop" id="scanDropZone">
+          <input type="file" id="scanFileInput" accept="image/*" capture="environment" class="hidden" />
+          <span style="font-size:28px" aria-hidden="true">🧾</span>
+          <b>Pilih Foto Struk / Bukti Transfer</b>
+          <span style="font-size:12px;color:var(--muted)">Ketuk untuk kamera/galeri, seret gambar, atau tekan <kbd>Ctrl+V</kbd></span>
+        </label>
+        <div id="scanImgPreviewWrap" class="hidden" style="text-align:center;margin-bottom:10px"></div>
+      </div>
+
+      <div id="scanPaneCamera" class="hidden">
+        <div class="scan-cam-box">
+          <video id="scanVideo" class="scan-video" autoplay playsinline muted></video>
+          <div class="scan-frame-guide" aria-hidden="true"></div>
+        </div>
+        <div class="scan-ctrls">
+          <button type="button" class="btn btn-primary" id="scanSnapBtn">📸 Ambil Foto &amp; Scan</button>
+        </div>
+      </div>
+
+      <div id="scanPaneText" class="hidden">
+        <label class="field">
+          <span class="field-label">Tempel Teks Bukti Transfer / Struk</span>
+          <textarea id="scanTextArea" rows="4" placeholder="Contoh: Transfer berhasil Rp 150.000 dari SeaBank ke Budi..."></textarea>
+        </label>
+        <button type="button" class="btn btn-primary btn-block" id="scanTextAnalyzeBtn">✨ Analisis Teks</button>
+      </div>
+
+      <div class="form-error" id="scanErr" role="alert"></div>
+      <div id="scanResultWrap"></div>
+    </div>`;
+
+  openSheet("Scan Struk & Bukti Transfer AI 📷", html, (body) => {
+    const errEl = body.querySelector("#scanErr");
+    const resWrap = body.querySelector("#scanResultWrap");
+    const dropZone = body.querySelector("#scanDropZone");
+    const fileInput = body.querySelector("#scanFileInput");
+    const imgWrap = body.querySelector("#scanImgPreviewWrap");
+    const videoEl = body.querySelector("#scanVideo");
+
+    const openCfg = body.querySelector("#scanOpenCfgBtn");
+    if (openCfg) openCfg.addEventListener("click", () => { closeSheet(); goTo("settings"); });
+
+    const renderScanResult = (tx, note) => {
+      parsed = tx;
+      const cs = categoryStyle(tx.kategori);
+      const inc = tx.tipe === "Pemasukan";
+      resWrap.innerHTML = `
+        <div class="voice-preview">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <span class="badge badge-info">${esc(note)}</span>
+            <span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:800">
+              ${accountLogoHtml(tx.akun, 20)} ${esc(tx.akun)}
+            </span>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px">
+            <span class="tx-ico" style="--c:${cs.c};--cbg:${cs.bg}">${cs.emoji}</span>
+            <div style="flex:1;min-width:0">
+              <div style="font-weight:900;font-size:15px">${esc(tx.merchant)}</div>
+              <div style="font-size:12px;color:var(--muted);font-weight:700">${esc(tx.kategori)} · ${esc(dateLabel(tx.tanggal, true))}</div>
+              ${tx.deskripsi ? `<div style="font-size:11.5px;color:var(--muted);margin-top:2px">${esc(tx.deskripsi)}</div>` : ""}
+            </div>
+            <div class="tx-amt ${inc ? "amt-in" : "amt-out"}" style="font-size:17px">${inc ? "+" : "−"} ${esc(fmtRpRaw(tx.jumlah))}</div>
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn btn-ghost" id="scanEditBtn">Edit Lengkap</button>
+            <button type="button" class="btn btn-primary" id="scanSaveBtn" ${tx.jumlah > 0 ? "" : "disabled"}>Simpan Langsung ✓</button>
+          </div>
+        </div>`;
+
+      resWrap.querySelector("#scanEditBtn").addEventListener("click", () => {
+        if (parsed.akun) addAddedAccount(parsed.akun);
+        openTxForm({ prefill: parsed });
+      });
+      resWrap.querySelector("#scanSaveBtn").addEventListener("click", async (e) => {
+        errEl.textContent = "";
+        if (!(parsed.jumlah > 0)) return (errEl.textContent = "Nominal tidak terbaca, klik Edit Lengkap.");
+        if (parsed.tipe === "Pengeluaran") {
+          const avail = balanceOf(parsed.akun);
+          if (avail <= 0) return (errEl.textContent = `Saldo ${parsed.akun} kosong. Pilih dompet lain lewat Edit Lengkap.`);
+          if (parsed.jumlah > avail) return (errEl.textContent = `Saldo ${parsed.akun} tidak cukup (sisa ${fmtRpRaw(avail)}).`);
+        }
+        try {
+          addAddedAccount(parsed.akun);
+          await withBusy(e.currentTarget, "Menyimpan...", async () => { ensureOnline(); await api.saveTx(parsed); });
+          upsertById(state.transactions, normalizeTx(parsed));
+          closeSheet();
+          toast("Hasil scan tersimpan ✨");
+          commitLocal();
+        } catch (err) { errEl.textContent = err.message; }
+      });
+    };
+
+    const analyzeBlob = async (blob) => {
+      errEl.textContent = "";
+      resWrap.innerHTML = `<div class="hint" style="padding:12px;text-align:center">⏳ Gemini AI sedang membaca struk / bukti transfer...</div>`;
+      try {
+        const comp = await compressImageFileToJpeg(blob);
+        lastImgUrl = comp.dataUrl;
+        imgWrap.classList.remove("hidden");
+        imgWrap.innerHTML = `<img src="${comp.dataUrl}" alt="Preview struk" class="scan-preview-img" />`;
+        const tx = await parseReceiptImageWithGemini(comp.base64, comp.mimeType);
+        renderScanResult(tx, "✨ Hasil Scan AI Gemini");
+      } catch (err) {
+        resWrap.innerHTML = "";
+        errEl.textContent = err.message;
+      }
+    };
+
+    const startCamera = async () => {
+      errEl.textContent = "";
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        errEl.textContent = "Kamera live tidak tersedia di browser ini; gunakan tab Foto / Tempel.";
+        return;
+      }
+      try {
+        stopCamera();
+        activeStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+        videoEl.srcObject = activeStream;
+      } catch (err) {
+        errEl.textContent = "Izin kamera ditolak atau tidak ditemukan (" + err.message + ").";
+      }
+    };
+
+    const onPaste = (ev) => {
+      if (mode !== "photo") return;
+      const items = ev.clipboardData && ev.clipboardData.items ? [...ev.clipboardData.items] : [];
+      const imgItem = items.find((it) => it.type && it.type.startsWith("image/"));
+      if (imgItem) {
+        ev.preventDefault();
+        analyzeBlob(imgItem.getAsFile());
+      }
+    };
+    document.addEventListener("paste", onPaste);
+    setSheetCleanup(() => {
+      stopCamera();
+      document.removeEventListener("paste", onPaste);
+    });
+
+    body.querySelectorAll("[data-scan-tab]").forEach((btn) => btn.addEventListener("click", () => {
+      mode = btn.dataset.scanTab;
+      body.querySelectorAll("[data-scan-tab]").forEach((b) => b.classList.toggle("active", b === btn));
+      body.querySelector("#scanPanePhoto").classList.toggle("hidden", mode !== "photo");
+      body.querySelector("#scanPaneCamera").classList.toggle("hidden", mode !== "camera");
+      body.querySelector("#scanPaneText").classList.toggle("hidden", mode !== "text");
+      errEl.textContent = "";
+      if (mode === "camera") startCamera(); else stopCamera();
+    }));
+
+    fileInput.addEventListener("change", (e) => {
+      if (e.target.files[0]) analyzeBlob(e.target.files[0]);
+    });
+    dropZone.addEventListener("dragover", (e) => { e.preventDefault(); dropZone.classList.add("drag"); });
+    dropZone.addEventListener("dragleave", () => dropZone.classList.remove("drag"));
+    dropZone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropZone.classList.remove("drag");
+      if (e.dataTransfer.files[0]) analyzeBlob(e.dataTransfer.files[0]);
+    });
+
+    body.querySelector("#scanSnapBtn").addEventListener("click", () => {
+      if (!videoEl || !videoEl.videoWidth) return (errEl.textContent = "Kamera belum siap.");
+      const c = document.createElement("canvas");
+      c.width = videoEl.videoWidth;
+      c.height = videoEl.videoHeight;
+      c.getContext("2d").drawImage(videoEl, 0, 0, c.width, c.height);
+      c.toBlob((blob) => {
+        if (blob) {
+          stopCamera();
+          mode = "photo";
+          body.querySelectorAll("[data-scan-tab]").forEach((b) => b.classList.toggle("active", b.dataset.scanTab === "photo"));
+          body.querySelector("#scanPanePhoto").classList.remove("hidden");
+          body.querySelector("#scanPaneCamera").classList.add("hidden");
+          analyzeBlob(blob);
+        }
+      }, "image/jpeg", 0.9);
+    });
+
+    body.querySelector("#scanTextAnalyzeBtn").addEventListener("click", async () => {
+      errEl.textContent = "";
+      const txt = body.querySelector("#scanTextArea").value.trim();
+      if (!txt) return (errEl.textContent = "Tempel teks bukti transfer terlebih dahulu.");
+      resWrap.innerHTML = `<div class="hint" style="padding:10px">⏳ Menganalisis teks...</div>`;
+      try {
+        const { tx, usedAi } = await parseReceiptTextWeb(txt);
+        renderScanResult(tx, usedAi ? "✨ Analisis Teks Gemini AI" : "⚡ Analisis Teks Lokal");
+      } catch (err) {
+        resWrap.innerHTML = "";
+        errEl.textContent = err.message;
+      }
+    });
+
+    if (lastImgUrl) imgWrap.classList.remove("hidden");
+  }, { wide: true });
 }
 
 function parseSpokenAmountWeb(lower) {
@@ -3653,24 +6053,72 @@ function parseVoiceCommandWeb(raw) {
   return { id: uuid(), tipe, kategori, akun, merchant, deskripsi: text.slice(0, 140), jumlah: amount, tanggal, jam: nowHms(), sumber: "voice-ai" };
 }
 
+async function parseVoiceWithGemini(spokenText) {
+  const clean = String(spokenText || "").trim();
+  const today = todayIso();
+  const yesterday = addDaysIso(today, -1);
+  const prompt = [
+    "Kamu adalah asisten pencatatan keuangan pribadi di Indonesia yang mengubah perintah suara menjadi data transaksi JSON.",
+    `Tanggal hari ini: ${today}. Tanggal kemarin: ${yesterday}.`,
+    `Kalimat pengguna: "${clean}"`,
+    "Aturan:",
+    `- Pahami angka lisan/singkatan ("dua puluh lima ribu"=25000, "25rb"=25000, "50k"=50000, "1,5 juta"=1500000, "setengah juta"=500000, "gocap"=50000, "ceban"=10000).`,
+    `- Jika menyebut "kemarin", pakai ${yesterday}; selain itu default ${today}.`,
+    `- Tipe ("Pemasukan" bila terima/gaji/dapat/bonus/pemasukan/refund/masuk, selain itu "Pengeluaran").`,
+    "- Kategori WAJIB salah satu dari: Makanan, Belanja, Transportasi, Kesehatan, Hiburan, Tagihan, Gaji, Bonus, Lainnya.",
+    "- Akun/dompet jika disebut: DANA, GoPay, OVO, ShopeePay, BCA, Mandiri, BRI, BNI, SeaBank, Bank Jago, Krom Bank, Blu, BSI, CIMB Niaga, Tunai, Kartu Kredit, dll. Jika tidak disebut isi \"\".",
+    `Balas HANYA JSON: {"merchant": string, "tanggal": "yyyy-MM-dd", "total": number, "kategori": string, "deskripsi": string, "tipe": "Pengeluaran|Pemasukan", "akun": string}`,
+  ].join("\n");
+  const raw = await callGeminiJson([{ text: prompt }], 0.1);
+  return normalizeAiParsedTx(raw, clean, "voice-ai");
+}
+
+async function parseVoiceAudioWithGemini(base64Audio, mimeType) {
+  const today = todayIso();
+  const yesterday = addDaysIso(today, -1);
+  const prompt = [
+    "Dengarkan rekaman suara perintah transaksi keuangan bahasa Indonesia ini lalu ekstrak menjadi JSON.",
+    `Tanggal hari ini: ${today}. Tanggal kemarin: ${yesterday}.`,
+    `Balas HANYA JSON: {"transcript": string, "merchant": string, "tanggal": "yyyy-MM-dd", "total": number, "kategori": "Makanan|Belanja|Transportasi|Kesehatan|Hiburan|Tagihan|Gaji|Bonus|Lainnya", "deskripsi": string, "tipe": "Pengeluaran|Pemasukan", "akun": string}`,
+  ].join("\n");
+  const raw = await callGeminiJson([{ text: prompt }, { inlineData: { mimeType, data: base64Audio } }], 0.1);
+  return {
+    transcript: String(raw.transcript || "").trim(),
+    tx: normalizeAiParsedTx(raw, raw.transcript || "", "voice-ai"),
+  };
+}
+
 function openVoiceForm() {
   const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const hasKey = !!(state.geminiKey || loadGeminiKey());
+  const canMediaRec = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && typeof MediaRecorder !== "undefined");
   let rec = null;
+  let mediaRec = null;
+  let mediaStream = null;
   let listening = false;
   let parsed = null;
+  let lastBadge = "⚡ Analisis Otomatis";
 
   const samples = [
     "Beli kopi kenangan 28rb pakai DANA",
     "Makan siang 35 ribu tunai",
-    "Bayar listrik 350rb lewat BCA",
+    "Transfer 250rb lewat Krom Bank",
     "Terima gaji 8 juta masuk Mandiri",
   ];
 
   const html = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+      <span class="ai-status-pill ${hasKey ? "" : "local"}">${hasKey ? "✨ Gemini AI + Parser Lokal" : "⚡ Parser Lokal Aktif"}</span>
+      ${!hasKey ? `<button type="button" class="link-btn-plain" id="vOpenCfgBtn">Aktifkan Gemini AI ›</button>` : ""}
+    </div>
     <div class="voice-stage">
       <button type="button" class="voice-mic-btn" id="vMicBtn" aria-label="Rekam suara">🎙️</button>
       <div id="vHint" style="font-size:13px;color:var(--muted);font-weight:700">
-        ${SpeechRec ? 'Tap mikrofon lalu ucapkan transaksi kamu (Bahasa Indonesia)' : 'Browser ini belum mendukung mikrofon langsung; ketik atau pilih contoh kalimat di bawah'}
+        ${SpeechRec
+          ? 'Tap mikrofon lalu ucapkan transaksi kamu (Bahasa Indonesia)'
+          : (canMediaRec && hasKey
+            ? 'Tap mikrofon untuk merekam audio lalu dianalisis oleh Gemini AI'
+            : 'Ketik kalimat transaksi atau pilih contoh di bawah')}
       </div>
     </div>
     <label class="field">
@@ -3680,6 +6128,7 @@ function openVoiceForm() {
     <div class="voice-samples">
       ${samples.map((s) => `<button type="button" class="voice-sample" data-vsample="${esc(s)}">“${esc(s)}”</button>`).join("")}
     </div>
+    ${hasKey ? `<div style="margin-top:8px"><button type="button" class="btn btn-soft btn-sm btn-block" id="vAnalyzeAiBtn">✨ Analisis Pintar Gemini AI</button></div>` : ""}
     <div id="vPreviewWrap"></div>`;
 
   openSheet("Catat Suara AI / Cepat 🎙️", html, (body) => {
@@ -3687,18 +6136,26 @@ function openVoiceForm() {
     const hintEl = body.querySelector("#vHint");
     const textEl = body.querySelector("#vText");
     const previewWrap = body.querySelector("#vPreviewWrap");
+    const cfgBtn = body.querySelector("#vOpenCfgBtn");
+    if (cfgBtn) cfgBtn.addEventListener("click", () => { closeSheet(); goTo("settings"); });
 
-    const renderPreview = () => {
-      const val = textEl.value.trim();
-      if (!val) { previewWrap.innerHTML = ""; parsed = null; return; }
-      parsed = parseVoiceCommandWeb(val);
+    setSheetCleanup(() => {
+      if (rec && listening) { try { rec.stop(); } catch (e) {} }
+      if (mediaRec && mediaRec.state !== "inactive") { try { mediaRec.stop(); } catch (e) {} }
+      if (mediaStream) { try { mediaStream.getTracks().forEach((tr) => tr.stop()); } catch (e) {} mediaStream = null; }
+    });
+
+    const drawPreviewCard = () => {
+      if (!parsed) { previewWrap.innerHTML = ""; return; }
       const cs = categoryStyle(parsed.kategori);
       const inc = parsed.tipe === "Pemasukan";
       previewWrap.innerHTML = `
         <div class="voice-preview">
-          <div style="display:flex;justify-content:space-between;align-items:center">
-            <span class="badge badge-info">✨ Hasil Analisis Otomatis</span>
-            <span class="acct-tag" style="${acctVars(parsed.akun)}">${esc(parsed.akun)}</span>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <span class="badge badge-info">${esc(lastBadge)}</span>
+            <span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:800">
+              ${accountLogoHtml(parsed.akun, 20)} ${esc(parsed.akun)}
+            </span>
           </div>
           <div style="display:flex;align-items:center;gap:10px">
             <span class="tx-ico" style="--c:${cs.c};--cbg:${cs.bg}">${cs.emoji}</span>
@@ -3714,10 +6171,18 @@ function openVoiceForm() {
           </div>
         </div>`;
       previewWrap.querySelector("#vEditBtn").addEventListener("click", () => {
+        if (parsed.akun) addAddedAccount(parsed.akun);
         openTxForm({ prefill: parsed });
       });
       previewWrap.querySelector("#vSaveBtn").addEventListener("click", async (e) => {
+        if (!(parsed.jumlah > 0)) return toast("Nominal belum terbaca.", "error");
+        if (parsed.tipe === "Pengeluaran") {
+          const avail = balanceOf(parsed.akun);
+          if (avail <= 0) return toast(`Saldo ${parsed.akun} kosong. Pilih dompet lain lewat Edit Lengkap.`, "error");
+          if (parsed.jumlah > avail) return toast(`Saldo ${parsed.akun} tidak cukup (sisa ${fmtRpRaw(avail)}).`, "error");
+        }
         try {
+          addAddedAccount(parsed.akun);
           await withBusy(e.currentTarget, "Menyimpan...", async () => { ensureOnline(); await api.saveTx(parsed); });
           upsertById(state.transactions, normalizeTx(parsed));
           closeSheet();
@@ -3727,11 +6192,44 @@ function openVoiceForm() {
       });
     };
 
+    const renderPreview = () => {
+      const val = textEl.value.trim();
+      if (!val) { previewWrap.innerHTML = ""; parsed = null; return; }
+      parsed = parseVoiceCommandWeb(val);
+      lastBadge = "⚡ Analisis Lokal Otomatis";
+      drawPreviewCard();
+    };
+
+    const runGeminiRefinement = async (val) => {
+      if (!val || !(state.geminiKey || loadGeminiKey())) return;
+      hintEl.textContent = "✨ Menyempurnakan hasil dengan Gemini AI...";
+      try {
+        const aiTx = await parseVoiceWithGemini(val);
+        if (aiTx && (aiTx.jumlah > 0 || aiTx.merchant)) {
+          parsed = aiTx;
+          lastBadge = "✨ Analisis Pintar Gemini AI";
+          drawPreviewCard();
+          hintEl.textContent = "Selesai dianalisis AI. Cek hasil di bawah atau ketuk Simpan.";
+        }
+      } catch (err) {
+        hintEl.textContent = "Pakai hasil lokal (" + err.message + ").";
+      }
+    };
+
     textEl.addEventListener("input", renderPreview);
     body.querySelectorAll("[data-vsample]").forEach((b) => b.addEventListener("click", () => {
       textEl.value = b.dataset.vsample;
       renderPreview();
     }));
+
+    const aiBtn = body.querySelector("#vAnalyzeAiBtn");
+    if (aiBtn) {
+      aiBtn.addEventListener("click", async () => {
+        const val = textEl.value.trim();
+        if (!val) return toast("Tulis atau ucapkan kalimat transaksi dulu.", "error");
+        await withBusy(aiBtn, "Menganalisis...", () => runGeminiRefinement(val));
+      });
+    }
 
     if (SpeechRec) {
       micBtn.addEventListener("click", () => {
@@ -3756,9 +6254,54 @@ function openVoiceForm() {
           listening = false;
           micBtn.classList.remove("listening");
           micBtn.textContent = "🎙️";
-          if (textEl.value.trim()) hintEl.textContent = "Selesai mendengarkan. Cek hasil di bawah atau ketuk Simpan.";
+          const val = textEl.value.trim();
+          if (val) {
+            hintEl.textContent = "Selesai mendengarkan. Cek hasil di bawah atau ketuk Simpan.";
+            if (state.geminiKey || loadGeminiKey()) runGeminiRefinement(val);
+          }
         };
         try { rec.start(); } catch (err) { hintEl.textContent = "Tidak bisa mengakses mikrofon."; }
+      });
+    } else if (canMediaRec && hasKey) {
+      micBtn.addEventListener("click", async () => {
+        if (listening && mediaRec) { mediaRec.stop(); return; }
+        try {
+          mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          const chunks = [];
+          mediaRec = new MediaRecorder(mediaStream);
+          listening = true;
+          micBtn.classList.add("listening");
+          micBtn.textContent = "⏹";
+          hintEl.textContent = "Merekam audio… ketuk lagi untuk berhenti & analisis AI";
+          mediaRec.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
+          mediaRec.onstop = async () => {
+            listening = false;
+            micBtn.classList.remove("listening");
+            micBtn.textContent = "🎙️";
+            if (mediaStream) { mediaStream.getTracks().forEach((tr) => tr.stop()); mediaStream = null; }
+            const blob = new Blob(chunks, { type: mediaRec.mimeType || "audio/webm" });
+            hintEl.textContent = "⏳ Gemini AI mendengarkan rekaman...";
+            try {
+              const base64 = await new Promise((resolve, reject) => {
+                const r = new FileReader();
+                r.onload = () => resolve(String(r.result || "").split(",")[1] || "");
+                r.onerror = reject;
+                r.readAsDataURL(blob);
+              });
+              const res = await parseVoiceAudioWithGemini(base64, blob.type || "audio/webm");
+              if (res.transcript) textEl.value = res.transcript;
+              parsed = res.tx;
+              lastBadge = "✨ Suara Gemini AI";
+              drawPreviewCard();
+              hintEl.textContent = "Selesai dianalisis AI.";
+            } catch (err) {
+              hintEl.textContent = "Gagal analisis audio: " + err.message;
+            }
+          };
+          mediaRec.start();
+        } catch (err) {
+          hintEl.textContent = "Izin mikrofon ditolak atau tidak tersedia.";
+        }
       });
     } else {
       micBtn.addEventListener("click", () => textEl.focus());
@@ -3791,7 +6334,14 @@ function openTxForm({ tx = null, tipe = "Pengeluaran", prefill = null, akun = nu
       </div>
       ${amountFieldHtml("fAmount", seed ? seed.jumlah : 0, "Jumlah", "f-amount")}
       <div class="field f-cat"><span class="field-label">Kategori</span>${pickGroup("fCat", categoryItems(), f.kategori)}</div>
-      <div class="field f-acct"><span class="field-label">Akun</span>${pickGroup("fAkun", accountItems(), f.akun)}<div class="hint" id="fSaldo"></div></div>
+      <div class="field f-acct">
+        <div class="acct-picker-head">
+          <span class="field-label" style="margin:0">Akun</span>
+          <button type="button" class="btn-plus-mini" id="fAddAcctBtn" title="Tambah dompet / bank" aria-label="Tambah dompet atau bank">+</button>
+        </div>
+        ${pickGroup("fAkun", accountItems(), f.akun)}
+        <div class="hint" id="fSaldo"></div>
+      </div>
       <label class="field f-merchant"><span class="field-label">Nama / Merchant</span>
         <input id="fMerchant" list="fMerchantList" maxlength="80" placeholder="mis. Warung Bu Siti" value="${esc(seed ? (seed.merchant || "") : "")}" autocomplete="off" /></label>
       <datalist id="fMerchantList">${[...merchants.values()].slice(0, 60).map((t) => `<option value="${esc(t.merchant.trim())}"></option>`).join("")}</datalist>
@@ -3833,6 +6383,31 @@ function openTxForm({ tx = null, tipe = "Pengeluaran", prefill = null, akun = nu
     }));
     bindPickGroup(body, "fCat", (v) => { f.kategori = v; f.kategoriTouched = true; });
     bindPickGroup(body, "fAkun", (v) => { f.akun = v; updateSaldo(); });
+    const addAcctBtn = body.querySelector("#fAddAcctBtn");
+    if (addAcctBtn) {
+      addAcctBtn.addEventListener("click", () => {
+        openAddAccountCatalogSheet({
+          onSelect: (chosen) => {
+            openTxForm({
+              tx,
+              tipe: f.tipe,
+              prefill: {
+                id: f.id,
+                tipe: f.tipe,
+                kategori: f.kategori,
+                akun: chosen,
+                merchant: merchantInput.value,
+                deskripsi: body.querySelector("#fDesc").value,
+                jumlah: readAmount(amount),
+                tanggal: body.querySelector("#fDate").value,
+                jam: body.querySelector("#fTime").value,
+                sumber: seed && seed.sumber ? seed.sumber : undefined,
+              },
+            });
+          },
+        });
+      });
+    }
 
     // Saran otomatis seperti app: merchant yang pernah dipakai → isi kategori & akun terakhirnya
     merchantInput.addEventListener("change", () => {
@@ -4701,6 +7276,11 @@ function updateInstallBanner() {
   const banner = document.getElementById("installBanner");
   const dismissed = localStorage.getItem(LS_INSTALL_DISMISS) === "1";
   banner.classList.toggle("hidden", !deferredInstallPrompt || dismissed || isStandalone());
+  const setupDl = document.getElementById("setupDownloadBar");
+  if (setupDl) {
+    // Di Windows/iOS jika sudah terpasang sebagai PWA standalone, sembunyikan kotak pasang di setup
+    setupDl.classList.toggle("hidden", !isAndroidDevice() && isStandalone());
+  }
 }
 async function promptInstall() {
   if (!deferredInstallPrompt) {
@@ -4759,11 +7339,11 @@ function updateFullscreenBtn() {
 function handleKeyboardShortcut(e) {
   if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
   if (sheetOpen || !document.getElementById("confirm").classList.contains("hidden")) return;
-  if ((!state.url && !(state.envCfg && state.envCfg.url)) || document.getElementById("app").classList.contains("hidden")) return;
+  if ((!state.url && !state.localMode && !(state.envCfg && state.envCfg.url)) || document.getElementById("app").classList.contains("hidden")) return;
   const t = e.target;
   if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
   const k = e.key.toLowerCase();
-  const pages = state.receptionMode ? ["envelopes", "settings"] : ["home", "history", "stats", "money", "envelopes", "settings"];
+  const pages = state.receptionMode ? ["envelopes", "settings"] : ["home", "history", "stats", "money", "crypto", "envelopes", "settings"];
   if (k === "n") { e.preventDefault(); openAddMenu(); }
   else if (k === "r") { e.preventDefault(); loadAll(); }
   else if (k === "f") { e.preventDefault(); toggleFullscreen(); }
@@ -4775,6 +7355,11 @@ function handleKeyboardShortcut(e) {
         const input = document.getElementById("envSearch");
         if (input) input.focus();
       }, 60);
+    } else if (state.page === "crypto") {
+      setTimeout(() => {
+        const input = document.getElementById("cryptoSearch");
+        if (input) input.focus();
+      }, 60);
     } else {
       if (state.page !== "home" && state.page !== "history") goTo("history");
       setTimeout(() => {
@@ -4782,20 +7367,413 @@ function handleKeyboardShortcut(e) {
         if (input) input.focus();
       }, 60);
     }
-  } else if (/^[1-6]$/.test(k) && pages[Number(k) - 1]) { e.preventDefault(); goTo(pages[Number(k) - 1]); }
+  } else if (/^[1-7]$/.test(k) && pages[Number(k) - 1]) { e.preventDefault(); goTo(pages[Number(k) - 1]); }
 }
 function updateOnline() {
-  document.getElementById("offlineBar").classList.toggle("hidden", navigator.onLine !== false);
+  document.getElementById("offlineBar").classList.toggle("hidden", isLocalMode() || navigator.onLine !== false);
+}
+
+// ---------------- Download APK Android & Backup Lokal ----------------
+function openDownloadApkSheet() {
+  const url = apkDownloadUrl();
+  const isAndroidBrowser = /android/i.test(navigator.userAgent || "");
+  const html = `
+    <div class="apk-sheet-card">
+      <b>📲 Aplikasi Catalyst untuk Android (v${APP_VERSION})</b>
+      <p style="font-size:12.5px;color:var(--muted);margin:4px 0 0;line-height:1.45">
+        File instalasi asli (<code>.apk</code>, bukan PWA) dengan fitur lengkap khusus perangkat Android:
+      </p>
+      <ul class="apk-sheet-list">
+        <li>📷 Scan struk &amp; bukti transfer langsung dari kamera / share M-Banking</li>
+        <li>⚡ Catat otomatis dari notifikasi via MacroDroid (+ auto-route Cashback QRIS)</li>
+        <li>🏦 Auto-debit kantong bulanan, bunga tgl 28 &amp; jatuh tempo deposito di latar belakang</li>
+        <li>🔒 Kunci PIN/Sidik Jari, Widget layar utama &amp; 100% bisa jalan offline</li>
+      </ul>
+    </div>
+
+    <a href="${esc(url)}" download="${esc(APK_FILENAME)}" class="btn btn-primary btn-block apk-dl-btn" id="apkDirectDownloadLink">
+      📲 Unduh ${esc(APK_FILENAME)} (${APK_SIZE_LABEL})
+    </a>
+
+    <div class="apk-sheet-card" style="margin-top:12px">
+      <b>Cara Install di HP Android</b>
+      <ol class="apk-sheet-list">
+        <li>Tekan tombol <b>Unduh</b> di atas${isAndroidBrowser ? "" : " lalu pindahkan file APK ke HP Android"}.</li>
+        <li>Buka file <code>${esc(APK_FILENAME)}</code> dari Notifikasi atau File Manager.</li>
+        <li>Jika diminta, aktifkan izin <b>Instal dari sumber ini / Sumber tidak dikenal</b> lalu tekan <b>Instal</b>.</li>
+      </ol>
+    </div>
+
+    <div class="form-actions" style="margin-top:8px">
+      ${!isStandalone() ? `<button type="button" class="btn btn-soft" id="apkAltPwaBtn">🌐 Pasang Web (PWA)</button>` : ""}
+      ${(state.url || state.localMode) ? `<button type="button" class="btn btn-ghost" id="apkExportBackupBtn">💾 Ekspor Backup Data</button>` : ""}
+    </div>`;
+
+  openSheet("Unduh Aplikasi Catalyst 📱", html, (body) => {
+    const dl = body.querySelector("#apkDirectDownloadLink");
+    if (dl) dl.addEventListener("click", () => {
+      toast("Mengunduh Catalyst Android (.apk) 📲");
+    });
+    const pwaBtn = body.querySelector("#apkAltPwaBtn");
+    if (pwaBtn) pwaBtn.addEventListener("click", () => {
+      closeSheet();
+      promptInstall();
+    });
+    const bkBtn = body.querySelector("#apkExportBackupBtn");
+    if (bkBtn) bkBtn.addEventListener("click", () => {
+      exportBackupJson();
+    });
+  });
+}
+
+function hasAnyLocalDataWeb() {
+  return (state.transactions && state.transactions.length > 0) ||
+    (state.budgets && state.budgets.length > 0) ||
+    (state.goals && state.goals.length > 0) ||
+    (state.recurring && state.recurring.length > 0) ||
+    (state.debts && state.debts.length > 0) ||
+    (state.envelopes && state.envelopes.length > 0) ||
+    (state.gifts && state.gifts.length > 0) ||
+    (state.crypto && state.crypto.length > 0) ||
+    (state.bankPockets && state.bankPockets.length > 0) ||
+    (state.bankDeposits && state.bankDeposits.length > 0);
+}
+
+function startLocalMode({ keepCurrentData = false, message = "Mode Database Lokal aktif 📱" } = {}) {
+  state.localMode = true;
+  state.url = "";
+  state.secret = "";
+  state.telegram = null;
+  localStorage.setItem(LS_KEY, JSON.stringify({ mode: "local" }));
+  if (!keepCurrentData) {
+    const cache = loadCache();
+    if (cache) applyData(cache);
+  }
+  saveCache();
+  showApp();
+  render();
+  updateOnline();
+  updateInstallBanner();
+  setStatus("Mode Lokal · Tersimpan di browser");
+  if (message) toast(message);
+}
+
+function exportBackupJson() {
+  const now = new Date();
+  const ts = `${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}-${pad2(now.getHours())}${pad2(now.getMinutes())}${pad2(now.getSeconds())}`;
+  const payload = {
+    app: "Catalyst",
+    formatVersion: 1,
+    createdAt: Date.now(),
+    settings: {
+      geminiKey: state.geminiKey || "",
+      webhookUrl: state.url || "",
+      webhookSecret: state.secret || "",
+      telegramToken: state.telegram ? state.telegram.token : "",
+      telegramChatId: state.telegram ? state.telegram.chatId : "",
+      themeMode: state.theme || "system",
+      hideBalance: !!state.hide,
+      addedAccounts: loadAddedAccounts(),
+      accountOrder: normalizedAccountOrder(),
+      useLocalDatabase: isLocalMode(),
+      receptionModeEnabled: !!state.receptionMode,
+      envelopeWebhookUrl: state.envCfg ? state.envCfg.url : "",
+      envelopeWebhookSecret: state.envCfg ? state.envCfg.secret : "",
+      noSpendCheckIns: loadNoSpendDates(),
+    },
+    transactions: state.transactions || [],
+    budgets: state.budgets || [],
+    goals: state.goals || [],
+    recurringRules: state.recurring || [],
+    debts: state.debts || [],
+    debtPayments: state.debtPayments || [],
+    envelopes: state.envelopes || [],
+    gifts: state.gifts || [],
+    cryptoAssets: state.crypto || [],
+    bankPockets: state.bankPockets || [],
+    bankDeposits: state.bankDeposits || [],
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `catalyst-backup-${ts}.json`;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  toast("Backup JSON berhasil diunduh 💾");
+}
+
+function restoreBackupPayloadWeb(obj) {
+  const s = obj.settings && typeof obj.settings === "object" ? obj.settings : {};
+  const data = {
+    transactions: obj.transactions || [],
+    budgets: obj.budgets || [],
+    goals: obj.goals || [],
+    recurring: obj.recurringRules || obj.recurring || [],
+    debts: obj.debts || [],
+    debtPayments: obj.debtPayments || [],
+    envelopes: obj.envelopes || [],
+    gifts: obj.gifts || [],
+    crypto: obj.cryptoAssets || obj.crypto || [],
+    bankPockets: obj.bankPockets || [],
+    bankDeposits: obj.bankDeposits || [],
+  };
+  applyData(data);
+  if (Array.isArray(s.addedAccounts)) {
+    s.addedAccounts.forEach((a) => addAddedAccount(a));
+  }
+  if (Array.isArray(s.noSpendCheckIns)) {
+    saveNoSpendDates(s.noSpendCheckIns);
+  }
+  if (s.geminiKey) {
+    state.geminiKey = String(s.geminiKey).trim();
+    localStorage.setItem(LS_GEMINI_KEY, state.geminiKey);
+  }
+  if (s.receptionModeEnabled !== undefined) {
+    state.receptionMode = !!s.receptionModeEnabled;
+    localStorage.setItem(LS_RECEPTION_MODE, state.receptionMode ? "1" : "0");
+  }
+  if (s.envelopeWebhookUrl && s.envelopeWebhookSecret) {
+    state.envCfg = { url: normalizeScriptUrl(s.envelopeWebhookUrl), secret: String(s.envelopeWebhookSecret).trim() };
+    localStorage.setItem(LS_ENVELOPE_CFG, JSON.stringify(state.envCfg));
+  }
+  const hasCloud = !!(s.webhookUrl && s.webhookSecret);
+  if (hasCloud) {
+    state.localMode = false;
+    state.url = normalizeScriptUrl(s.webhookUrl);
+    state.secret = String(s.webhookSecret).trim();
+    state.telegram = s.telegramToken && s.telegramChatId ? { token: s.telegramToken, chatId: s.telegramChatId } : null;
+    localStorage.setItem(LS_KEY, JSON.stringify({ url: state.url, secret: state.secret, telegram: state.telegram }));
+    saveCache();
+    showApp();
+    render();
+    updateOnline();
+    toast("Backup dipulihkan & tersambung ke Cloud ✓");
+    loadAll({ silent: true });
+  } else {
+    startLocalMode({ keepCurrentData: true, message: `Backup dipulihkan ke Mode Lokal (${state.transactions.length} transaksi) ✓` });
+  }
+}
+
+function openImportBackupPicker() {
+  const inp = document.createElement("input");
+  inp.type = "file";
+  inp.accept = "application/json,.json,text/plain";
+  inp.addEventListener("change", () => {
+    const file = inp.files && inp.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const obj = JSON.parse(String(reader.result || ""));
+        if (obj && ["Catalyst", "NusaCash", "Catat Keuangan"].includes(obj.app) && obj.transactions) {
+          restoreBackupPayloadWeb(obj);
+          return;
+        }
+        const cfg = parseConfig(String(reader.result || ""));
+        if (cfg) {
+          connect(cfg.url, cfg.secret, cfg.telegram, cfg.envCfg, cfg.receptionMode, cfg.geminiKey);
+          return;
+        }
+        toast("Format file JSON tidak dikenali.", "error");
+      } catch (e) {
+        toast("Gagal membaca file backup: " + e.message, "error");
+      }
+    };
+    reader.readAsText(file);
+  });
+  inp.click();
+}
+
+function openConnectCloudSheet() {
+  const defSec = generateSimpleSecret();
+  const html = `
+    <form class="form" id="upgradeCloudForm">
+      <div class="setup-choice-card" style="margin-bottom:10px">
+        <div class="setup-choice-top">
+          <span class="setup-choice-ico">☁️</span>
+          <div class="setup-choice-head"><b>1. Siapkan Google Sheet</b><span class="setup-badge">1 Menit</span></div>
+        </div>
+        <p class="setup-choice-desc" style="margin-bottom:8px">
+          Buka Google Sheets → <b>Extensions → Apps Script</b> → tempel <code>Code.gs</code> → <b>Deploy → Web app</b> (akses: <i>Anyone</i>).
+        </p>
+        <div class="setup-quick-row">
+          <button type="button" class="btn btn-soft btn-sm" id="upgCopyCodeBtn">📋 Salin Code.gs</button>
+          <a class="btn btn-ghost btn-sm" href="https://sheets.new" target="_blank" rel="noopener noreferrer">🌐 Buka Sheets</a>
+        </div>
+      </div>
+      <label class="field"><span class="field-label">URL Web App (/exec)</span>
+        <input id="upgUrl" type="url" required placeholder="https://script.google.com/macros/s/.../exec" /></label>
+      <label class="field"><span class="field-label">Secret (min. 8 karakter)</span>
+        <div class="setup-secret-wrap">
+          <input id="upgSecret" type="text" required value="${esc(defSec)}" />
+          <button type="button" class="setup-eye-btn" id="upgGenBtn" title="Acak secret">🎲</button>
+        </div>
+        <span class="setup-field-hint">Jika Google Sheet baru masih kosong, semua data lokalmu di browser otomatis diunggah!</span>
+      </label>
+      <div class="form-error" id="upgErr" role="alert"></div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-ghost" data-sheet-close>Batal</button>
+        <button type="submit" class="btn btn-primary" id="upgSaveBtn">Hubungkan &amp; Sinkronkan</button>
+      </div>
+    </form>`;
+
+  openSheet("☁️ Hubungkan ke Google Sheet", html, (body) => {
+    body.querySelector("#upgCopyCodeBtn").addEventListener("click", (e) => copyCodeGs(e.currentTarget));
+    body.querySelector("#upgGenBtn").addEventListener("click", () => {
+      body.querySelector("#upgSecret").value = generateSimpleSecret();
+    });
+    body.querySelector("#upgradeCloudForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errEl = body.querySelector("#upgErr");
+      const btn = body.querySelector("#upgSaveBtn");
+      errEl.textContent = "";
+      const url = normalizeScriptUrl(body.querySelector("#upgUrl").value);
+      const secret = (body.querySelector("#upgSecret").value || "").trim();
+      btn.disabled = true;
+      btn.textContent = "Menghubungkan...";
+      try {
+        await bootstrapAndVerifyScript(url, secret);
+        const probe = await safe(() => callApiAt({ url, secret }, "dashboardData"), null);
+        const remoteEmpty = probe &&
+          (!probe.transactions || probe.transactions.length === 0) &&
+          (!probe.budgets || probe.budgets.length === 0) &&
+          (!probe.goals || probe.goals.length === 0) &&
+          (!probe.debts || probe.debts.length === 0) &&
+          (!probe.bankPockets || probe.bankPockets.length === 0) &&
+          (!probe.bankDeposits || probe.bankDeposits.length === 0);
+        const shouldUploadLocal = remoteEmpty && hasAnyLocalDataWeb();
+
+        state.localMode = false;
+        state.url = url;
+        state.secret = secret;
+        localStorage.setItem(LS_KEY, JSON.stringify({ url: state.url, secret: state.secret, telegram: state.telegram }));
+
+        if (shouldUploadLocal) {
+          btn.textContent = "Mengunggah data lokal...";
+          await api.pushAllData({
+            transactions: state.transactions,
+            budgets: state.budgets,
+            goals: state.goals,
+            recurring: state.recurring,
+            debts: state.debts,
+            debtPayments: state.debtPayments,
+            envelopes: state.envelopes,
+            gifts: state.gifts,
+            crypto: state.crypto,
+            bankPockets: state.bankPockets,
+            bankDeposits: state.bankDeposits,
+            noSpendCheckIns: loadNoSpendDates(),
+          });
+          saveCache();
+          closeSheet();
+          render();
+          updateOnline();
+          toast("☁️ Terhubung! Semua data lokal berhasil diunggah ke Google Sheet.");
+        } else {
+          closeSheet();
+          localStorage.removeItem(LS_CACHE);
+          updateOnline();
+          await loadAll();
+          toast("☁️ Terhubung & tersinkron dengan Google Sheet.");
+        }
+      } catch (err) {
+        errEl.textContent = (err && err.message) || "Gagal menghubungkan Google Sheet.";
+        btn.disabled = false;
+        btn.textContent = "Hubungkan & Sinkronkan";
+      }
+    });
+  });
 }
 
 // ---------------- Koneksi / setup ----------------
-function connect(url, secret, telegram = null, envCfg = undefined, receptionMode = undefined) {
-  const cleanUrl = (url || "").trim().replace(/\s/g, "");
+function normalizeScriptUrl(url) {
+  return String(url || "").trim().replace(/\s/g, "").replace(/\/macros\/u\/\d+\/s\//, "/macros/s/");
+}
+
+function generateSimpleSecret(len = 20) {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
+  const arr = new Uint32Array(len);
+  if (window.crypto && window.crypto.getRandomValues) {
+    window.crypto.getRandomValues(arr);
+  } else {
+    for (let i = 0; i < len; i++) arr[i] = Math.floor(Math.random() * chars.length);
+  }
+  let out = "";
+  for (let i = 0; i < len; i++) out += chars[arr[i] % chars.length];
+  return out;
+}
+
+async function copyCodeGs(btn) {
+  const orig = btn ? btn.textContent : "";
+  try {
+    const resp = await fetch("./code.gs", { cache: "no-store" });
+    if (!resp.ok) throw new Error("Code.gs tidak ditemukan di server.");
+    const text = await resp.text();
+    if (!text || text.length < 100) throw new Error("Isi Code.gs kosong.");
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+    if (btn) {
+      btn.textContent = "✓ Code.gs Disalin";
+      setTimeout(() => { btn.textContent = orig; }, 2200);
+    }
+    toast("Kode Code.gs disalin ke clipboard ✓");
+  } catch (e) {
+    setupMsg(e.message || "Gagal menyalin Code.gs.", true);
+    toast(e.message || "Gagal menyalin Code.gs.", "error");
+  }
+}
+
+async function bootstrapAndVerifyScript(cleanUrl, cleanSecret) {
+  if (!cleanUrl.startsWith("https://") || !cleanUrl.includes("script.google.com")) {
+    throw new Error("URL harus Web App Apps Script (diawali https://script.google.com).");
+  }
+  if (/\/dev$/i.test(cleanUrl)) {
+    throw new Error("URL berakhiran /dev. Gunakan URL Deployment Web App yang berakhiran /exec.");
+  }
+  if (cleanSecret.length < 8) {
+    throw new Error("Secret baru minimal 8 karakter.");
+  }
+  try {
+    await callApiAt({ url: cleanUrl, secret: cleanSecret }, "dashboardData");
+    return;
+  } catch (err) {
+    const msg = String((err && err.message) || "");
+    if (!msg.toLowerCase().includes("secret salah")) throw err;
+  }
+  try {
+    await callApiAt({ url: cleanUrl, secret: "" }, "setSecret", { oldSecret: "", newSecret: cleanSecret });
+  } catch (bootErr) {
+    const bmsg = String((bootErr && bootErr.message) || "");
+    if (bmsg.toLowerCase().includes("secret salah")) {
+      throw new Error("Apps Script ini sudah memakai Secret lain. Masukkan secret lamanya di tab Masuk, atau reset WEBHOOK_SECRET di Script Properties.");
+    }
+    throw bootErr;
+  }
+  await callApiAt({ url: cleanUrl, secret: cleanSecret }, "dashboardData");
+}
+
+function connect(url, secret, telegram = null, envCfg = undefined, receptionMode = undefined, geminiKey = undefined) {
+  const cleanUrl = normalizeScriptUrl(url);
   const cleanSecret = (secret || "").trim();
   if (!cleanUrl.startsWith("https://") || !cleanUrl.includes("script.google.com")) {
     return setupMsg("URL harus URL Web App Apps Script (diawali https://script.google.com dan diakhiri /exec).", true);
   }
+  if (/\/dev$/i.test(cleanUrl)) {
+    return setupMsg("Gunakan URL Deployment Web App yang berakhiran /exec (bukan /dev).", true);
+  }
   if (!cleanSecret) return setupMsg("Secret tidak boleh kosong.", true);
+  state.localMode = false;
   state.url = cleanUrl;
   state.secret = cleanSecret;
   state.telegram = telegram;
@@ -4813,8 +7791,18 @@ function connect(url, secret, telegram = null, envCfg = undefined, receptionMode
     state.receptionMode = !!receptionMode;
     localStorage.setItem(LS_RECEPTION_MODE, state.receptionMode ? "1" : "0");
   }
-  state.loadedAt = 0;
+  if (geminiKey !== undefined && String(geminiKey || "").trim()) {
+    state.geminiKey = String(geminiKey).trim();
+    localStorage.setItem(LS_GEMINI_KEY, state.geminiKey);
+  }
+  localStorage.removeItem(LS_CACHE);
+  Object.assign(state, {
+    transactions: [], budgets: [], goals: [], recurring: [],
+    debts: [], debtPayments: [], envelopes: [], gifts: [], crypto: [],
+    bankPockets: [], bankDeposits: [], loadedAt: 0,
+  });
   showApp();
+  updateOnline();
   loadAll();
 }
 
@@ -4823,9 +7811,14 @@ function disconnect() {
   localStorage.removeItem(LS_CACHE);
   localStorage.removeItem(LS_ENVELOPE_CFG);
   localStorage.removeItem(LS_RECEPTION_MODE);
-  Object.assign(state, { url: "", secret: "", telegram: null, envCfg: null, receptionMode: false, transactions: [], envelopes: [], gifts: [], envTab: "in", envSort: "newest", envReplyFilter: "all", envSearch: "", budgets: [], goals: [], recurring: [], debts: [], debtPayments: [], loadedAt: 0 });
+  Object.assign(state, {
+    url: "", secret: "", localMode: false, telegram: null, envCfg: null, receptionMode: false,
+    transactions: [], envelopes: [], gifts: [], crypto: [], bankPockets: [], bankDeposits: [],
+    envTab: "in", envSort: "newest", envReplyFilter: "all", envSearch: "",
+    budgets: [], goals: [], recurring: [], debts: [], debtPayments: [], loadedAt: 0,
+  });
   showSetup();
-  setupMsg("Koneksi diputus. Data di browser ini sudah dihapus.", false);
+  setupMsg("Data & koneksi di browser ini telah dihapus.", false);
 }
 
 function setupMsg(msg, err) {
@@ -4843,6 +7836,13 @@ function showApp() {
 function showSetup() {
   document.getElementById("app").classList.add("hidden");
   document.getElementById("setup").classList.remove("hidden");
+  state.regStep = "choose";
+  const stepChoose = document.getElementById("regStepChoose");
+  const stepCloud = document.getElementById("regStepCloud");
+  if (stepChoose) stepChoose.classList.remove("hidden");
+  if (stepCloud) stepCloud.classList.add("hidden");
+  const regSec = document.getElementById("regSecret");
+  if (regSec && !regSec.value.trim()) regSec.value = generateSimpleSecret();
 }
 
 function parseConfig(text) {
@@ -4854,16 +7854,19 @@ function parseConfig(text) {
   if (!url) return null;
   const token = String(obj.telegramToken || "").trim();
   const chatId = String(obj.telegramChatId || "").trim();
+  const hasEnvKeys = obj.envelopeWebhookUrl !== undefined || obj.envelopeUrl !== undefined;
   const envUrl = String(obj.envelopeWebhookUrl || obj.envelopeUrl || "").trim();
   const envSecret = String(obj.envelopeWebhookSecret || obj.envelopeSecret || "").trim();
   const hasReception = obj.receptionModeEnabled !== undefined || obj.receptionMode !== undefined;
   const receptionMode = hasReception ? !!(obj.receptionModeEnabled ?? obj.receptionMode) : undefined;
+  const geminiKey = String(obj.geminiKey || obj.geminiApiKey || "").trim();
   return {
     url,
     secret,
     telegram: token && chatId ? { token, chatId } : null,
-    envCfg: envUrl && envSecret ? { url: envUrl, secret: envSecret } : undefined,
+    envCfg: envUrl && envSecret ? { url: envUrl, secret: envSecret } : (hasEnvKeys ? null : undefined),
     receptionMode,
+    geminiKey: geminiKey || undefined,
   };
 }
 
@@ -4871,17 +7874,25 @@ function handleFile(file) {
   if (!file) return;
   const reader = new FileReader();
   reader.onload = () => {
-    const cfg = parseConfig(reader.result);
-    if (!cfg) return setupMsg("File config tidak valid.", true);
+    const raw = String(reader.result || "");
+    try {
+      const obj = JSON.parse(raw);
+      if (obj && ["Catalyst", "NusaCash", "Catat Keuangan"].includes(obj.app) && Array.isArray(obj.transactions)) {
+        restoreBackupPayloadWeb(obj);
+        return;
+      }
+    } catch (e) { /* lanjut cek sebagai config */ }
+    const cfg = parseConfig(raw);
+    if (!cfg) return setupMsg("File config/backup tidak valid.", true);
     const recEl = document.getElementById("setupReceptionMode");
     const rec = cfg.receptionMode !== undefined ? cfg.receptionMode : (recEl ? recEl.checked : undefined);
-    connect(cfg.url, cfg.secret, cfg.telegram, cfg.envCfg, rec);
+    connect(cfg.url, cfg.secret, cfg.telegram, cfg.envCfg, rec, cfg.geminiKey);
   };
   reader.readAsText(file);
 }
 
 // ---------------- Navigasi ----------------
-const PAGES = ["home", "history", "stats", "money", "envelopes", "settings"];
+const PAGES = ["home", "history", "stats", "money", "crypto", "envelopes", "settings"];
 function defaultPage() {
   return state.receptionMode ? "envelopes" : "home";
 }
@@ -4940,14 +7951,37 @@ function handleShortcut() {
 
 // ---------------- Event (delegasi) ----------------
 function bindEvents() {
-  // Setup
+  // Setup (Opsi 1: Masuk / Impor Config / Daftar)
+  function switchSetupTab(tabName) {
+    document.querySelectorAll("[data-setup-tab]").forEach((x) => x.classList.toggle("active", x.dataset.setupTab === tabName));
+    document.querySelectorAll(".setup-tab").forEach((b) => b.classList.add("hidden"));
+    const pane = document.getElementById("setup-" + tabName);
+    if (pane) pane.classList.remove("hidden");
+    setupMsg("", false);
+  }
   document.querySelectorAll("[data-setup-tab]").forEach((t) => {
-    t.addEventListener("click", () => {
-      document.querySelectorAll("[data-setup-tab]").forEach((x) => x.classList.toggle("active", x === t));
-      document.querySelectorAll(".setup-tab").forEach((b) => b.classList.add("hidden"));
-      document.getElementById("setup-" + t.dataset.setupTab).classList.remove("hidden");
-    });
+    t.addEventListener("click", () => switchSetupTab(t.dataset.setupTab));
   });
+  document.querySelectorAll("[data-goto-setup-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => switchSetupTab(btn.dataset.gotoSetupTab));
+  });
+  const secretEyeBtn = document.getElementById("setupSecretEye");
+  const manualSecretEl = document.getElementById("manualSecret");
+  if (secretEyeBtn && manualSecretEl) {
+    secretEyeBtn.addEventListener("click", () => {
+      const hidden = manualSecretEl.type === "password";
+      manualSecretEl.type = hidden ? "text" : "password";
+      secretEyeBtn.textContent = hidden ? "🙈" : "👁️";
+    });
+  }
+  const quickPickFileBtn = document.getElementById("quickPickFileBtn");
+  if (quickPickFileBtn) {
+    quickPickFileBtn.addEventListener("click", () => document.getElementById("fileInput").click());
+  }
+  const quickToImportBtn = document.getElementById("quickToImportBtn");
+  if (quickToImportBtn) {
+    quickToImportBtn.addEventListener("click", () => switchSetupTab("import"));
+  }
   const dz = document.getElementById("dropzone");
   document.getElementById("fileInput").addEventListener("change", (e) => handleFile(e.target.files[0]));
   dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("drag"); });
@@ -4958,16 +7992,140 @@ function bindEvents() {
     if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
   });
   document.getElementById("pasteBtn").addEventListener("click", () => {
-    const cfg = parseConfig(document.getElementById("pasteArea").value);
+    const raw = document.getElementById("pasteArea").value;
+    try {
+      const obj = JSON.parse(raw);
+      if (obj && ["Catalyst", "NusaCash", "Catat Keuangan"].includes(obj.app) && Array.isArray(obj.transactions)) {
+        restoreBackupPayloadWeb(obj);
+        return;
+      }
+    } catch (e) { /* lanjut cek sebagai config */ }
+    const cfg = parseConfig(raw);
     if (!cfg) return setupMsg("JSON tidak valid / tidak ada webhookUrl.", true);
     const recEl = document.getElementById("setupReceptionMode");
     const rec = cfg.receptionMode !== undefined ? cfg.receptionMode : (recEl ? recEl.checked : undefined);
-    connect(cfg.url, cfg.secret, cfg.telegram, cfg.envCfg, rec);
+    connect(cfg.url, cfg.secret, cfg.telegram, cfg.envCfg, rec, cfg.geminiKey);
   });
-  document.getElementById("manualBtn").addEventListener("click", () => {
-    const recEl = document.getElementById("setupReceptionMode");
-    connect(document.getElementById("manualUrl").value, document.getElementById("manualSecret").value, null, undefined, recEl ? recEl.checked : undefined);
+
+  // Tab 3: Daftar (Mode Database Lokal vs Setup Cloud Google Sheet — sama seperti Android)
+  function syncRegisterUi() {
+    const stepChoose = document.getElementById("regStepChoose");
+    const stepCloud = document.getElementById("regStepCloud");
+    const startBtn = document.getElementById("regStartBtn");
+    document.querySelectorAll("[data-reg-mode]").forEach((c) => {
+      c.classList.toggle("selected", c.dataset.regMode === state.regMode);
+    });
+    if (startBtn) {
+      startBtn.textContent = state.regMode === "local" ? "Mulai Sekarang" : "Setup Google Sheet →";
+    }
+    if (stepChoose && stepCloud) {
+      stepChoose.classList.toggle("hidden", state.regStep === "cloud");
+      stepCloud.classList.toggle("hidden", state.regStep !== "cloud");
+    }
+  }
+  document.querySelectorAll("[data-reg-mode]").forEach((card) => {
+    card.addEventListener("click", () => {
+      state.regMode = card.dataset.regMode === "cloud" ? "cloud" : "local";
+      setupMsg("", false);
+      syncRegisterUi();
+    });
   });
+  const regStartBtn = document.getElementById("regStartBtn");
+  if (regStartBtn) {
+    regStartBtn.addEventListener("click", () => {
+      setupMsg("", false);
+      if (state.regMode === "local") {
+        startLocalMode();
+      } else {
+        state.regStep = "cloud";
+        syncRegisterUi();
+      }
+    });
+  }
+  const regBackBtn = document.getElementById("regBackBtn");
+  if (regBackBtn) {
+    regBackBtn.addEventListener("click", () => {
+      state.regStep = "choose";
+      setupMsg("", false);
+      syncRegisterUi();
+    });
+  }
+  syncRegisterUi();
+  const manualBtn = document.getElementById("manualBtn");
+  manualBtn.addEventListener("click", async () => {
+    const url = normalizeScriptUrl(document.getElementById("manualUrl").value);
+    const secret = (document.getElementById("manualSecret").value || "").trim();
+    if (!url.startsWith("https://") || !url.includes("script.google.com")) {
+      return setupMsg("URL harus URL Web App Apps Script (diawali https://script.google.com dan diakhiri /exec).", true);
+    }
+    if (/\/dev$/i.test(url)) {
+      return setupMsg("Gunakan URL Deployment Web App yang berakhiran /exec (bukan /dev).", true);
+    }
+    if (!secret) return setupMsg("Secret tidak boleh kosong.", true);
+    manualBtn.disabled = true;
+    const origTxt = manualBtn.textContent;
+    manualBtn.textContent = "Memeriksa...";
+    setupMsg("Menghubungkan ke Google Sheet...", false);
+    try {
+      await callApiAt({ url, secret }, "dashboardData");
+      setupMsg("", false);
+      connect(url, secret, null);
+    } catch (err) {
+      const m = String((err && err.message) || "Gagal menghubungkan.");
+      if (m.toLowerCase().includes("secret salah")) {
+        setupMsg("Secret tidak cocok. Jika ini Google Sheet baru, gunakan tab Daftar.", true);
+      } else {
+        setupMsg(m, true);
+      }
+    } finally {
+      manualBtn.disabled = false;
+      manualBtn.textContent = origTxt;
+    }
+  });
+  const regCopyCodeBtn = document.getElementById("regCopyCodeBtn");
+  if (regCopyCodeBtn) regCopyCodeBtn.addEventListener("click", () => copyCodeGs(regCopyCodeBtn));
+  const regGenSecretBtn = document.getElementById("regGenSecretBtn");
+  const regSecretEl = document.getElementById("regSecret");
+  if (regGenSecretBtn && regSecretEl) {
+    regGenSecretBtn.addEventListener("click", () => {
+      regSecretEl.value = generateSimpleSecret();
+      setupMsg("", false);
+    });
+  }
+  const regCopySecretBtn = document.getElementById("regCopySecretBtn");
+  if (regCopySecretBtn && regSecretEl) {
+    regCopySecretBtn.addEventListener("click", async () => {
+      const val = (regSecretEl.value || "").trim();
+      if (!val) return;
+      try {
+        if (navigator.clipboard) await navigator.clipboard.writeText(val);
+        regCopySecretBtn.textContent = "✓";
+        setTimeout(() => { regCopySecretBtn.textContent = "📋"; }, 1600);
+      } catch (e) { /* abaikan */ }
+    });
+  }
+  const regConnectBtn = document.getElementById("regConnectBtn");
+  if (regConnectBtn) {
+    regConnectBtn.addEventListener("click", async () => {
+      const url = normalizeScriptUrl(document.getElementById("regUrl").value);
+      const secret = (document.getElementById("regSecret").value || "").trim();
+      const geminiKey = (document.getElementById("regGeminiKey")?.value || "").trim();
+      setupMsg("Menghubungkan & menyetel secret...", false);
+      regConnectBtn.disabled = true;
+      const origTxt = regConnectBtn.textContent;
+      regConnectBtn.textContent = "Menghubungkan...";
+      try {
+        await bootstrapAndVerifyScript(url, secret);
+        setupMsg("", false);
+        connect(url, secret, null, undefined, false, geminiKey || undefined);
+      } catch (err) {
+        setupMsg((err && err.message) || "Gagal menghubungkan Google Sheet.", true);
+      } finally {
+        regConnectBtn.disabled = false;
+        regConnectBtn.textContent = origTxt;
+      }
+    });
+  }
 
   // Header & navigasi
   document.getElementById("refreshBtn").addEventListener("click", () => loadAll());
@@ -4987,6 +8145,10 @@ function bindEvents() {
   document.getElementById("histSearch").addEventListener("input", (e) => { state.hist.q = e.target.value; renderHistory(); });
   const envSearchEl = document.getElementById("envSearch");
   if (envSearchEl) envSearchEl.addEventListener("input", (e) => { state.envSearch = e.target.value; renderEnvelopes(); });
+  const cryptoSearchEl = document.getElementById("cryptoSearch");
+  if (cryptoSearchEl) cryptoSearchEl.addEventListener("input", (e) => { state.cryptoSearch = e.target.value; renderCrypto(); });
+  const heroTickerEl = document.getElementById("heroTicker");
+  if (heroTickerEl) heroTickerEl.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); goTo("crypto"); } });
 
   document.addEventListener("click", (e) => {
     const target = e.target;
@@ -4994,14 +8156,61 @@ function bindEvents() {
       document.getElementById("downloadMenu").classList.add("hidden");
     }
     const sortMenuEl = document.getElementById("envSortMenu");
-    if (sortMenuEl && !target.closest(".env-sort-wrap")) {
-      sortMenuEl.classList.add("hidden");
+    const homeFilterMenuEl = document.getElementById("homeFilterMenu");
+    const histFilterMenuEl = document.getElementById("histFilterMenu");
+    if (!target.closest(".env-sort-wrap")) {
+      if (sortMenuEl) sortMenuEl.classList.add("hidden");
+      if (homeFilterMenuEl) homeFilterMenuEl.classList.add("hidden");
+      if (histFilterMenuEl) histFilterMenuEl.classList.add("hidden");
     }
     if (target.closest("#envSortBtn")) {
+      if (homeFilterMenuEl) homeFilterMenuEl.classList.add("hidden");
+      if (histFilterMenuEl) histFilterMenuEl.classList.add("hidden");
       if (sortMenuEl) sortMenuEl.classList.toggle("hidden");
       return;
     }
-    const el = target.closest("[data-tab],[data-goto],[data-tx],[data-env-id],[data-gift-id],[data-env-tab],[data-env-sort],[data-env-reply],[data-env-export],[data-mode-pill],[data-open-wallet],[data-debt-tab],[data-debt-filter],[data-debt-pay],[data-debt-history],[data-debt-edit],[data-debt-del],[data-filter-kind],[data-month],[data-budget-month],[data-budget],[data-goal-edit],[data-goal-tabung],[data-recurring],[data-download],[data-theme-pick],[data-action],[data-sheet-close],[data-gran],[data-stats-tab],[data-chart-type],[data-cat-kind],[data-heat-day],[data-add]");
+    if (target.closest("#homeFilterBtn")) {
+      if (sortMenuEl) sortMenuEl.classList.add("hidden");
+      if (histFilterMenuEl) histFilterMenuEl.classList.add("hidden");
+      if (homeFilterMenuEl) homeFilterMenuEl.classList.toggle("hidden");
+      return;
+    }
+    if (target.closest("#histFilterBtn")) {
+      if (sortMenuEl) sortMenuEl.classList.add("hidden");
+      if (homeFilterMenuEl) homeFilterMenuEl.classList.add("hidden");
+      if (histFilterMenuEl) histFilterMenuEl.classList.toggle("hidden");
+      return;
+    }
+    const txFilterEl = target.closest("[data-tx-filter-scope]");
+    if (txFilterEl) {
+      const scName = txFilterEl.dataset.txFilterScope;
+      const scope = scName === "hist" ? state.hist : state.home;
+      const kind = txFilterEl.dataset.txFilterKind;
+      const val = txFilterEl.dataset.txFilterValue || "";
+      if (kind === "sort") scope.sort = val || "newest";
+      else if (kind === "tipe") scope.tipe = val ? (sameText(scope.tipe, val) ? null : val) : null;
+      else if (kind === "akun") scope.akun = val ? (sameText(scope.akun, val) ? null : val) : null;
+      if (homeFilterMenuEl) homeFilterMenuEl.classList.add("hidden");
+      if (histFilterMenuEl) histFilterMenuEl.classList.add("hidden");
+      return scName === "hist" ? renderHistory() : renderHome();
+    }
+    const txResetEl = target.closest("[data-tx-filter-reset]");
+    if (txResetEl) {
+      const scName = txResetEl.dataset.txFilterReset;
+      if (scName === "hist") {
+        state.hist = { tipe: null, akun: null, q: "", sort: "newest" };
+        const inp = document.getElementById("histSearch");
+        if (inp) inp.value = "";
+        if (histFilterMenuEl) histFilterMenuEl.classList.add("hidden");
+        return renderHistory();
+      }
+      state.home = { tipe: null, akun: null, q: "", sort: "newest" };
+      const inp = document.getElementById("homeSearch");
+      if (inp) inp.value = "";
+      if (homeFilterMenuEl) homeFilterMenuEl.classList.add("hidden");
+      return renderHome();
+    }
+    const el = target.closest("[data-tab],[data-goto],[data-tx],[data-env-id],[data-gift-id],[data-env-tab],[data-env-sort],[data-env-reply],[data-env-export],[data-mode-pill],[data-open-wallet],[data-debt-tab],[data-debt-filter],[data-debt-pay],[data-debt-history],[data-debt-edit],[data-debt-del],[data-filter-kind],[data-month],[data-budget-month],[data-budget],[data-goal-edit],[data-goal-tabung],[data-recurring],[data-download],[data-theme-pick],[data-action],[data-sheet-close],[data-gran],[data-stats-tab],[data-chart-type],[data-cat-kind],[data-heat-day],[data-add],[data-crypto-edit],[data-crypto-add-coin]");
     if (!el) return;
     const d = el.dataset;
     if (d.sheetClose !== undefined) return closeSheet();
@@ -5027,15 +8236,24 @@ function bindEvents() {
       return renderEnvelopes();
     }
     if (d.add) {
+      if (d.add === "scan") return openScanReceiptModal();
       if (d.add === "voice") return openVoiceForm();
       if (d.add === "transfer") return openTransferForm();
       if (d.add === "envelope") return state.envTab === "out" ? openGiftForm() : openEnvelopeForm();
       return openTxForm({ tipe: d.add });
     }
+    if (d.cryptoEdit) { const item = state.crypto.find((x) => x.id === d.cryptoEdit); return item && openCryptoForm(item); }
+    if (d.cryptoAddCoin) return openCryptoForm(null, d.cryptoAddCoin);
     if (d.envId) { const env = state.envelopes.find((x) => x.id === d.envId); return env && openEnvelopeDetail(env); }
     if (d.giftId) { const g = state.gifts.find((x) => x.id === d.giftId); return g && openGiftDetail(g); }
     if (d.envExport) return d.envExport === "pdf" ? downloadEnvelopesPdf() : downloadEnvelopesCsv();
-    if (d.openWallet !== undefined) return openWalletSheet(d.openWallet);
+    if (d.openWallet !== undefined) {
+      const vMap = vaultMetaByBank();
+      if (d.openWallet && vMap[String(d.openWallet).toLowerCase()]) {
+        return openBankVaultSheet(d.openWallet);
+      }
+      return openWalletSheet(d.openWallet);
+    }
     if (d.debtTab) { state.debtTab = d.debtTab; return renderDebts(); }
     if (d.debtFilter) { state.debtFilter = d.debtFilter; return renderDebts(); }
     if (d.debtPay) { const item = state.debts.find((x) => x.id === d.debtPay); return item && openPayDebtForm(item); }
@@ -5068,7 +8286,17 @@ function bindEvents() {
     if (d.catKind) { state.statsCatType = d.catKind; return renderStats(); }
     if (d.heatDay) { state.statsSelectedDay = state.statsSelectedDay === d.heatDay ? null : d.heatDay; return renderStatsHeatmap(); }
     switch (d.action) {
+      case "open-streak": return openStreakSheet();
+      case "toggle-no-spend": return toggleNoSpendToday();
+      case "open-vault": return openBankVaultSheet(state.vaultBank || "Krom Bank");
       case "add": return openAddMenu();
+      case "add-account": return openAddAccountCatalogSheet();
+      case "add-crypto": return openCryptoForm();
+      case "refresh-crypto": {
+        const btn = document.getElementById("cryptoRefreshBtn");
+        if (btn) btn.classList.add("spin");
+        return fetchCryptoMarketQuotes({ force: true }).finally(() => { if (btn) btn.classList.remove("spin"); });
+      }
       case "add-envelope": return openEnvelopeForm();
       case "add-reception-entry": return state.envTab === "out" ? openGiftForm() : openEnvelopeForm();
       case "scan-book": return openScanBookModal();
@@ -5085,6 +8313,13 @@ function bindEvents() {
       case "add-recurring": return openRecurringForm();
       case "copy-budgets": return copyBudgetsFromPrevMonth();
       case "install": return promptInstall();
+      case "download-apk": return openDownloadApkSheet();
+      case "open-connect-cloud": return openConnectCloudSheet();
+      case "switch-local":
+        return askConfirm("Beralih ke Mode Database Lokal? Data saat ini tetap disimpan di browser tanpa menghapus Google Sheet.", { yes: "Pindah ke Lokal", emoji: "📱" })
+          .then((ok) => { if (ok) startLocalMode({ keepCurrentData: true, message: "Beralih ke Mode Database Lokal 📱" }); });
+      case "export-backup": return exportBackupJson();
+      case "import-backup": return openImportBackupPicker();
       case "dismiss-install":
         localStorage.setItem(LS_INSTALL_DISMISS, "1");
         return updateInstallBanner();
@@ -5096,9 +8331,19 @@ function bindEvents() {
         if (last) state.month = ymOf(last.tanggal);
         return goTo("history");
       }
+      case "copy-code-gs": return copyCodeGs(el);
+      case "gen-rec-secret": {
+        const inp = document.getElementById("recSecret");
+        if (inp) inp.value = generateSimpleSecret();
+        return;
+      }
       case "disconnect":
-        return askConfirm("Putuskan koneksi & hapus konfigurasi dari browser ini?", { yes: "Ya, putuskan", emoji: "🔌" })
-          .then((ok) => { if (ok) disconnect(); });
+        return askConfirm(
+          isLocalMode()
+            ? "Hapus semua data lokal di browser ini dan kembali ke halaman awal? (Ekspor Backup dulu jika perlu.)"
+            : "Putuskan koneksi & hapus konfigurasi dari browser ini?",
+          { yes: isLocalMode() ? "Ya, reset" : "Ya, putuskan", emoji: "🔌" }
+        ).then((ok) => { if (ok) disconnect(); });
       default: return undefined;
     }
   });
@@ -5114,7 +8359,7 @@ function bindEvents() {
   });
   document.addEventListener("fullscreenchange", updateFullscreenBtn);
   // Pindah antara tampilan HP ↔ PC (mis. jendela diperbesar) → gambar ulang tata letak
-  const onLayoutChange = () => { if (state.url || (state.envCfg && state.envCfg.url)) render(); };
+  const onLayoutChange = () => { if (state.url || state.localMode || (state.envCfg && state.envCfg.url)) render(); };
   if (desktopQuery.addEventListener) desktopQuery.addEventListener("change", onLayoutChange);
   else if (desktopQuery.addListener) desktopQuery.addListener(onLayoutChange);
 
@@ -5152,28 +8397,28 @@ function bindEvents() {
     return undefined;
   });
 
-  document.addEventListener("submit", (e) => {
+  document.addEventListener("submit", async (e) => {
     const form = e.target;
     if (form.id === "recInlineCfg") {
       e.preventDefault();
-      const url = (document.getElementById("recUrl").value || "").trim().replace(/\s/g, "");
+      const url = normalizeScriptUrl(document.getElementById("recUrl").value);
       const secret = (document.getElementById("recSecret").value || "").trim();
       const errEl = document.getElementById("recCfgErr");
-      if (!url.startsWith("https://") || !url.includes("script.google.com")) {
-        if (errEl) errEl.textContent = "URL harus Apps Script Web App (https://script.google.com/.../exec).";
-        return;
-      }
-      if (!secret) {
-        if (errEl) errEl.textContent = "Secret resepsi tidak boleh kosong.";
-        return;
-      }
+      const btn = form.querySelector("button[type=submit]");
       if (errEl) errEl.textContent = "";
-      state.envCfg = { url, secret };
-      state.envLinkChoiceCustom = true;
-      localStorage.setItem(LS_ENVELOPE_CFG, JSON.stringify(state.envCfg));
-      toast("Link khusus resepsi tersimpan 🔗");
-      renderSettings();
-      loadAll();
+      try {
+        await withBusy(btn, "Menghubungkan...", async () => {
+          await bootstrapAndVerifyScript(url, secret);
+        });
+        state.envCfg = { url, secret };
+        state.envLinkChoiceCustom = true;
+        localStorage.setItem(LS_ENVELOPE_CFG, JSON.stringify(state.envCfg));
+        toast("Link khusus resepsi tersimpan & terhubung 🔗");
+        renderSettings();
+        loadAll();
+      } catch (err) {
+        if (errEl) errEl.textContent = (err && err.message) || "Gagal menghubungkan link resepsi.";
+      }
     } else if (form.id === "recGeminiForm") {
       e.preventDefault();
       const key = (document.getElementById("recGeminiKey").value || "").trim();
@@ -5190,8 +8435,10 @@ function bindEvents() {
   window.addEventListener("online", () => { updateOnline(); if (state.url) loadAll({ silent: true }); });
   window.addEventListener("offline", updateOnline);
   document.addEventListener("visibilitychange", () => {
-    // Seperti aplikasi: saat kembali dibuka, sinkron ulang diam-diam (maks tiap 1 menit)
-    if (document.visibilityState === "visible" && state.url && Date.now() - state.loadedAt > 60000) loadAll({ silent: true });
+    // Seperti aplikasi: saat kembali dibuka, sinkron ulang diam-diam (maks tiap 15 detik agar transaksi/Api Streak dari HP cepat muncul)
+    if (document.visibilityState === "visible" && state.url && !isLocalMode() && Date.now() - state.loadedAt > 15000) {
+      loadAll({ silent: true });
+    }
   });
   if (darkQuery.addEventListener) darkQuery.addEventListener("change", () => { if (state.theme === "system") { applyTheme(); if (state.page === "stats") renderStats(); } });
 
@@ -5222,10 +8469,19 @@ function init() {
   if (!saved) { showSetup(); return; }
   try {
     const cfg = JSON.parse(saved);
-    if (!cfg || !cfg.url) throw new Error("config kosong");
-    state.url = cfg.url;
-    state.secret = cfg.secret || "";
-    state.telegram = cfg.telegram && cfg.telegram.token && cfg.telegram.chatId ? cfg.telegram : null;
+    if (cfg && cfg.mode === "local" && !cfg.url) {
+      state.localMode = true;
+      state.url = "";
+      state.secret = "";
+      state.telegram = null;
+    } else if (cfg && cfg.url) {
+      state.localMode = false;
+      state.url = cfg.url;
+      state.secret = cfg.secret || "";
+      state.telegram = cfg.telegram && cfg.telegram.token && cfg.telegram.chatId ? cfg.telegram : null;
+    } else {
+      throw new Error("config kosong");
+    }
   } catch (e) {
     showSetup();
     return;
@@ -5235,14 +8491,37 @@ function init() {
   if (cache) {
     applyData(cache);
     state.loadedAt = cache.at || 0;
-    setStatus("Data tersimpan • " + new Date(cache.at).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }));
+    setStatus(isLocalMode()
+      ? "Mode Lokal · Tersimpan di browser"
+      : "Data tersimpan • " + new Date(cache.at).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }));
+  } else if (isLocalMode()) {
+    setStatus("Mode Lokal · Tersimpan di browser");
   }
   showApp();
   render();
+  updateOnline();
   updateInstallBanner();
-  const loading = loadAll({ silent: !!cache });
-  // Shortcut ikon (Catat Pengeluaran, dll): tunggu data kalau belum ada cache, supaya saldo akurat
-  if (cache) handleShortcut(); else loading.then(handleShortcut);
+  if (isLocalMode() && !(state.envCfg && state.envCfg.url)) {
+    handleShortcut();
+  } else {
+    const loading = loadAll({ silent: !!cache });
+    // Shortcut ikon (Catat Pengeluaran, dll): tunggu data kalau belum ada cache, supaya saldo akurat
+    if (cache) handleShortcut(); else loading.then(handleShortcut);
+  }
+  // Auto-sync berkala ringan setiap 45 detik saat tab aktif & tidak sedang isi form agar transaksi/Api Streak dari HP otomatis masuk
+  setInterval(() => {
+    if (document.hidden || !navigator.onLine || !state.url || isLocalMode() || state.loading || sheetOpen) return;
+    if (Date.now() - state.loadedAt >= 40000) {
+      loadAll({ silent: true });
+    }
+  }, 45000);
+  // Perbarui harga crypto berkala (in-place di ticker tanpa memutus animasi scroll)
+  setInterval(() => {
+    if (document.hidden || state.receptionMode) return;
+    if (state.page === "home" || state.page === "crypto" || state.page === "money") {
+      fetchCryptoMarketQuotes().catch(() => {});
+    }
+  }, 120000);
 }
 
 document.addEventListener("DOMContentLoaded", init);

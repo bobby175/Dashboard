@@ -24,6 +24,9 @@
                 dark = pref === "dark" || (pref === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
             } catch (e) { /* abaikan */ }
             document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+            var ua = navigator.userAgent || "";
+            var isAndroid = /Android/i.test(ua) && !/iPad|iPhone|iPod|Windows|Macintosh|Mac OS X/i.test(ua);
+            document.documentElement.setAttribute("data-platform", isAndroid ? "android" : "other");
         })();
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -32,6 +35,7 @@
     <link rel="stylesheet" href="styles.css" />
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" crossorigin="anonymous" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" crossorigin="anonymous" defer></script>
+    <script src="accounts_catalog.js" defer></script>
     <script src="app.js" defer></script>
 </head>
 <body>
@@ -87,6 +91,8 @@
         <symbol id="i-shrink" viewBox="0 0 24 24"><path d="M8 3v3a2 2 0 0 1-2 2H3M21 8h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3M16 21v-3a2 2 0 0 1 2-2h3"/></symbol>
         <symbol id="i-gift" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"/></symbol>
         <symbol id="i-camera" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></symbol>
+        <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></symbol>
+        <symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5c0-1.1 1.1-2 2.5-2s2.5.9 2.5 2c0 1.3-1.4 1.8-2.5 2.2-1.1.4-2.5.9-2.5 2.3 0 1.1 1.1 2 2.5 2s2.5-.9 2.5-2"/><path d="M12 5.5v2M12 16.5v2"/></symbol>
     </svg>
 
     <!-- ============ SETUP / CONNECT ============ -->
@@ -101,65 +107,166 @@
                 <li><span>📊</span>Dashboard lebar: saldo, akun, grafik, hutang, dan budget sekaligus</li>
                 <li><span>🧾</span>Riwayat transaksi dalam tabel yang mudah dibaca</li>
                 <li><span>⌨️</span>Pintasan keyboard: <kbd>N</kbd> catat, <kbd>/</kbd> cari, <kbd>1</kbd>–<kbd>5</kbd> pindah halaman</li>
-                <li><span>🖥️</span>Mode layar penuh &amp; bisa di-install di Windows</li>
+                <li><span>🖥️</span>Mode layar penuh, mode lokal offline &amp; bisa di-install (PWA)</li>
             </ul>
         </aside>
         <div class="setup-main">
-        <div class="setup-card">
-            <div class="setup-hero">
-                <span class="sparkle s1" aria-hidden="true">✦</span>
-                <span class="sparkle s2" aria-hidden="true">✦</span>
-                <img src="icons/icon.svg" class="setup-logo" alt="" width="76" height="76" />
-                <h1>Catalyst</h1>
-                <p>Catat &amp; pantau uangmu dari mana saja ✨</p>
+        <div class="setup-hero-v2">
+            <div class="setup-logo-glow">
+                <img src="icons/icon.svg" class="setup-logo" alt="" width="64" height="64" />
             </div>
-            <p class="setup-desc">
-                Hubungkan ke backend yang sama dengan aplikasi HP kamu. Ambil file konfigurasi dari aplikasi
-                (<b>Pengaturan → Backup &amp; Pindah → Bagikan</b>), atau isi manual.
-            </p>
+            <h1>Catalyst</h1>
+            <p>Kelola keuangan &amp; sinkron otomatis</p>
+        </div>
 
-            <div class="seg seg-full" role="tablist" aria-label="Cara menghubungkan">
-                <button class="seg-btn active" data-setup-tab="file" role="tab">📂 File</button>
-                <button class="seg-btn" data-setup-tab="paste" role="tab">📋 Tempel</button>
-                <button class="seg-btn" data-setup-tab="manual" role="tab">✍️ Manual</button>
+        <div class="setup-card setup-card-v2">
+            <div class="seg seg-full setup-seg" role="tablist" aria-label="Masuk, Impor Config, atau Daftar Setup">
+                <button class="seg-btn active" data-setup-tab="login" role="tab">Masuk</button>
+                <button class="seg-btn" data-setup-tab="import" role="tab">Impor Config</button>
+                <button class="seg-btn" data-setup-tab="register" role="tab">Daftar</button>
             </div>
 
-            <div class="setup-tab" id="setup-file">
-                <label class="dropzone" id="dropzone">
-                    <input type="file" id="fileInput" accept="application/json,.json,text/plain" hidden />
-                    <span class="dz-icon" aria-hidden="true">🗂️</span>
-                    <span class="dz-text">Klik untuk pilih file <b>catalyst-config-*.json</b></span>
-                    <span class="dz-sub">atau seret &amp; lepas file ke sini</span>
-                </label>
-            </div>
-
-            <div class="setup-tab hidden" id="setup-paste">
-                <textarea id="pasteArea" rows="5" placeholder='{ "webhookUrl": "https://script.google.com/macros/s/.../exec", "webhookSecret": "..." }'></textarea>
-                <button class="btn btn-primary btn-block" id="pasteBtn" type="button">Hubungkan</button>
-            </div>
-
-            <div class="setup-tab hidden" id="setup-manual">
+            <!-- Tab 1: Masuk dengan URL & Secret -->
+            <div class="setup-tab" id="setup-login">
                 <label class="field">
                     <span class="field-label">URL Web App Apps Script</span>
                     <input type="url" id="manualUrl" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" />
                 </label>
                 <label class="field">
-                    <span class="field-label">Webhook Secret</span>
-                    <input type="password" id="manualSecret" placeholder="secret kamu" autocomplete="off" />
-                </label>
-                <label class="switch-row">
-                    <div class="switch-text">
-                        <div class="switch-title">Buka langsung Mode Resepsi</div>
-                        <div class="switch-sub">Fokus pencatatan amplop resepsi saat masuk.</div>
+                    <span class="field-label">Secret / Kata Sandi</span>
+                    <div class="setup-secret-wrap">
+                        <input type="password" id="manualSecret" placeholder="secret kamu" autocomplete="off" />
+                        <button type="button" class="setup-eye-btn" id="setupSecretEye" aria-label="Tampilkan atau sembunyikan secret">👁️</button>
                     </div>
-                    <span class="switch"><input type="checkbox" id="setupReceptionMode" /><span class="track"></span></span>
                 </label>
-                <button class="btn btn-primary btn-block" id="manualBtn" type="button">Hubungkan</button>
+                <button class="btn btn-primary btn-block setup-primary-btn" id="manualBtn" type="button">Masuk Sekarang</button>
+
+                <div class="setup-divider"><span>atau pindah cepat</span></div>
+
+                <div class="setup-quick-row">
+                    <button class="btn btn-ghost" id="quickPickFileBtn" type="button">📂 File .json</button>
+                    <button class="btn btn-ghost" id="quickToImportBtn" type="button">📋 Tempel JSON</button>
+                </div>
+
+                <div class="setup-inline-foot">
+                    Baru mulai? <button type="button" class="link-btn-plain" data-goto-setup-tab="register">Daftar / Mulai Mode Lokal →</button>
+                </div>
+            </div>
+
+            <!-- Tab 2: Impor File / Tempel Config atau Backup JSON -->
+            <div class="setup-tab hidden" id="setup-import">
+                <label class="dropzone" id="dropzone">
+                    <input type="file" id="fileInput" accept="application/json,.json,text/plain" hidden />
+                    <span class="dz-icon" aria-hidden="true">🗂️</span>
+                    <span class="dz-text">Pilih file <b>catalyst-config-*.json</b> atau <b>backup</b></span>
+                    <span class="dz-sub">atau seret &amp; lepas file ke sini</span>
+                </label>
+                <div class="setup-divider"><span>atau tempel JSON config / backup</span></div>
+                <textarea id="pasteArea" rows="4" placeholder='{ "webhookUrl": "https://script.google.com/macros/s/.../exec", "webhookSecret": "..." }'></textarea>
+                <button class="btn btn-primary btn-block setup-primary-btn" id="pasteBtn" type="button">Impor &amp; Mulai</button>
+            </div>
+
+            <!-- Tab 3: Daftar (Persis seperti Aplikasi Android: Pilih Mode Lokal atau Setup Cloud) -->
+            <div class="setup-tab hidden" id="setup-register">
+                <!-- Langkah 1: Pilih Mode Database Lokal atau Cloud Google Sheet -->
+                <div id="regStepChoose">
+                    <button type="button" class="setup-choice-card setup-choice-selectable selected" data-reg-mode="local" id="regCardLocal">
+                        <div class="setup-choice-top">
+                            <span class="setup-choice-ico ok" aria-hidden="true">📱</span>
+                            <div class="setup-choice-head">
+                                <b>Mode Database Lokal</b>
+                                <span class="setup-badge ok">Instan</span>
+                            </div>
+                        </div>
+                        <p class="setup-choice-desc">
+                            Langsung catat transaksi tanpa perlu buat Google Sheet. Data tersimpan aman di browser ini &amp; bisa di-backup atau dihubungkan ke Cloud kapan saja.
+                        </p>
+                    </button>
+
+                    <button type="button" class="setup-choice-card setup-choice-selectable" data-reg-mode="cloud" id="regCardCloud">
+                        <div class="setup-choice-top">
+                            <span class="setup-choice-ico" aria-hidden="true">☁️</span>
+                            <div class="setup-choice-head">
+                                <b>Setup Cloud Google Sheet</b>
+                                <span class="setup-badge">Sinkron Cloud</span>
+                            </div>
+                        </div>
+                        <p class="setup-choice-desc">
+                            Hubungkan Google Sheet pribadi dalam 2 langkah simpel agar data otomatis sinkron antara Web &amp; HP Android.
+                        </p>
+                    </button>
+
+                    <button class="btn btn-primary btn-block setup-primary-btn" id="regStartBtn" type="button">Mulai Sekarang</button>
+
+                    <div class="setup-inline-foot">
+                        Sudah punya akun di HP? <button type="button" class="link-btn-plain" data-goto-setup-tab="import">Impor Config →</button>
+                    </div>
+                </div>
+
+                <!-- Langkah 2: Wizard Setup Cepat Cloud -->
+                <div id="regStepCloud" class="hidden">
+                    <div class="setup-reg-bar">
+                        <button type="button" class="link-btn-plain" id="regBackBtn">← Kembali</button>
+                        <b>Setup Cepat Cloud</b>
+                    </div>
+
+                    <div class="setup-choice-card">
+                        <div class="setup-choice-top">
+                            <span class="setup-choice-ico" aria-hidden="true">☁️</span>
+                            <div class="setup-choice-head">
+                                <b>1. Siapkan Google Sheet</b>
+                                <span class="setup-badge">1 Menit</span>
+                            </div>
+                        </div>
+                        <p class="setup-choice-desc" style="margin-bottom:10px">
+                            Buka Google Sheets → <b>Extensions → Apps Script</b> → tempel <code>Code.gs</code> → <b>Deploy → Web app</b> (akses: <i>Anyone</i>).
+                        </p>
+                        <div class="setup-quick-row">
+                            <button class="btn btn-soft btn-sm" id="regCopyCodeBtn" type="button">📋 Salin Code.gs</button>
+                            <a class="btn btn-ghost btn-sm" href="https://sheets.new" target="_blank" rel="noopener noreferrer">🌐 Buka Sheets</a>
+                        </div>
+                    </div>
+
+                    <div class="setup-step-head">2. Tempel Link Web App &amp; Hubungkan</div>
+                    <label class="field">
+                        <span class="field-label">URL Web App (/exec)</span>
+                        <input type="url" id="regUrl" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" />
+                    </label>
+                    <label class="field">
+                        <span class="field-label">Secret Baru (min. 8 karakter)</span>
+                        <div class="setup-secret-wrap setup-secret-wrap-2">
+                            <input type="text" id="regSecret" placeholder="secret otomatis siap pakai" autocomplete="off" />
+                            <button type="button" class="setup-eye-btn setup-eye-btn-2" id="regGenSecretBtn" title="Acak secret baru" aria-label="Acak secret baru">🎲</button>
+                            <button type="button" class="setup-eye-btn" id="regCopySecretBtn" title="Salin secret" aria-label="Salin secret">📋</button>
+                        </div>
+                        <span class="setup-field-hint">Secret otomatis didaftarkan ke Apps Script saat kamu klik Hubungkan.</span>
+                    </label>
+
+                    <details class="setup-optional">
+                        <summary>+ Tambah Gemini AI Key (Opsional)</summary>
+                        <label class="field" style="margin-top:8px;margin-bottom:0">
+                            <input type="password" id="regGeminiKey" placeholder="AIzaSy... (gratis di aistudio.google.com)" autocomplete="off" />
+                        </label>
+                    </details>
+
+                    <button class="btn btn-primary btn-block setup-primary-btn" id="regConnectBtn" type="button">Hubungkan &amp; Mulai</button>
+                </div>
             </div>
 
             <div id="setupMsg" class="setup-msg" role="status"></div>
         </div>
-        <p class="setup-foot">🔒 Konfigurasi hanya disimpan di browser ini. Tidak dikirim ke pihak ketiga.</p>
+
+        <div class="setup-download-bar" id="setupDownloadBar">
+            <div class="setup-download-head">
+                <b><span class="android-only">📲 Pasang di HP Android</span><span class="non-android-only">🌐 Pasang Web App (PWA)</span></b>
+                <span><span class="android-only">Pilih aplikasi Android asli (.apk) atau versi Web App (PWA)</span><span class="non-android-only">Buka Catalyst langsung dari layar utama seperti aplikasi</span></span>
+            </div>
+            <div class="setup-download-actions">
+                <button class="btn btn-soft btn-sm android-only" type="button" data-action="download-apk">📲 Unduh APK Android</button>
+                <button class="btn btn-ghost btn-sm" type="button" data-action="install" id="setupPwaBtn">🌐 Pasang PWA</button>
+            </div>
+        </div>
+        <p class="setup-foot">🛡️ Data tersimpan aman hanya di browser &amp; akun pribadimu.</p>
         </div>
       </div>
     </div>
@@ -180,11 +287,13 @@
                 <button class="side-link" type="button" data-tab="history"><svg class="ico"><use href="#i-list"/></svg><span>Riwayat</span><kbd>2</kbd></button>
                 <button class="side-link" type="button" data-tab="stats"><svg class="ico"><use href="#i-chart"/></svg><span>Statistik</span><kbd>3</kbd></button>
                 <button class="side-link" type="button" data-tab="money"><svg class="ico"><use href="#i-wallet"/></svg><span>Money</span><kbd>4</kbd></button>
-                <button class="side-link" type="button" data-tab="envelopes"><svg class="ico"><use href="#i-gift"/></svg><span>Resepsi</span><kbd>5</kbd></button>
-                <button class="side-link" type="button" data-tab="settings"><svg class="ico"><use href="#i-gear"/></svg><span>Pengaturan</span><kbd>6</kbd></button>
+                <button class="side-link" type="button" data-tab="crypto"><svg class="ico"><use href="#i-coin"/></svg><span>Crypto</span><kbd>5</kbd></button>
+                <button class="side-link" type="button" data-tab="envelopes"><svg class="ico"><use href="#i-gift"/></svg><span>Resepsi</span><kbd>6</kbd></button>
+                <button class="side-link" type="button" data-tab="settings"><svg class="ico"><use href="#i-gear"/></svg><span>Pengaturan</span><kbd>7</kbd></button>
             </nav>
             <div class="side-quick" id="sideQuickGroup">
                 <span class="side-label">Catat cepat</span>
+                <button class="side-quick-btn" type="button" data-add="scan">📷 Scan Struk AI</button>
                 <button class="side-quick-btn" type="button" data-add="voice">🎙️ Suara AI / Cepat</button>
                 <button class="side-quick-btn" type="button" data-add="Pengeluaran">🛍️ Pengeluaran</button>
                 <button class="side-quick-btn" type="button" data-add="Pemasukan">💰 Pemasukan</button>
@@ -216,11 +325,18 @@
                     <div class="hero-brand">
                         <img src="icons/icon.svg" alt="" class="hero-logo" width="40" height="40" />
                         <div>
-                            <div class="hero-greet" id="greeting">Halo!</div>
+                            <div class="hero-greet-row">
+                                <span class="hero-greet" id="greeting">Halo!</span>
+                                <span class="hero-local-pill hidden" id="heroLocalBadge">Lokal</span>
+                            </div>
                             <div class="hero-date" id="todayLabel"></div>
                         </div>
                     </div>
                     <div class="hero-actions">
+                        <button class="hero-streak-pill" id="streakBtn" type="button" data-action="open-streak" aria-label="Api Streak Rajin Mencatat" title="Api Streak Rajin Mencatat">
+                            <span id="streakPillIcon">🔥</span>
+                            <span id="streakPillCount">0</span>
+                        </button>
                         <button class="hero-btn" id="hideBtn" type="button" aria-label="Sembunyikan saldo" title="Sembunyikan saldo">
                             <svg class="ico"><use href="#i-eye"/></svg>
                         </button>
@@ -241,6 +357,7 @@
                         <div><div class="pill-label">Pengeluaran</div><div class="pill-val" id="kpiExpense">—</div></div>
                     </div>
                 </div>
+                <div class="hero-ticker hidden" id="heroTicker" data-goto="crypto" role="button" tabindex="0" aria-label="Buka Portofolio Crypto"></div>
                 <div class="hero-status" id="status" aria-live="polite"></div>
             </header>
 
@@ -249,8 +366,9 @@
                     <span class="install-emoji" aria-hidden="true">📲</span>
                     <div class="install-text">
                         <b>Pasang Catalyst</b>
-                        <span>Buka langsung dari layar utama, seperti aplikasi.</span>
+                        <span><span class="android-only">Buka cepat sebagai Web App (PWA) atau unduh APK Android asli.</span><span class="non-android-only">Buka langsung dari layar utama, seperti aplikasi.</span></span>
                     </div>
+                    <button class="btn btn-soft btn-sm android-only" type="button" data-action="download-apk">APK</button>
                     <button class="btn btn-primary btn-sm" type="button" data-action="install">Pasang</button>
                     <button class="icon-btn icon-btn-sm" type="button" data-action="dismiss-install" aria-label="Tutup">
                         <svg class="ico"><use href="#i-close"/></svg>
@@ -260,7 +378,10 @@
                 <section class="block home-accounts">
                     <div class="block-head">
                         <h2>💳 Dompet &amp; Akun</h2>
-                        <button class="pill-link-btn" id="openWalletsBtn" type="button">Semua ›</button>
+                        <div class="block-head-actions">
+                            <button class="btn-add-acct-pill" id="addAccountBtn" type="button" data-action="add-account">+ Tambah</button>
+                            <button class="link-btn-plain" id="openWalletsBtn" type="button">Semua ›</button>
+                        </div>
                     </div>
                     <div class="accounts" id="accounts"></div>
                 </section>
@@ -270,11 +391,20 @@
                         <h2>🧾 Transaksi Bulan Ini</h2>
                         <button class="link-btn" type="button" data-goto="history">Lihat semua ›</button>
                     </div>
-                    <label class="search-wrap">
-                        <svg class="ico"><use href="#i-search"/></svg>
-                        <input type="search" id="homeSearch" class="search" placeholder="Cari merchant / catatan..." aria-label="Cari transaksi bulan ini" />
-                    </label>
-                    <div class="chips" id="homeFilters"></div>
+                    <div class="env-search-row">
+                        <label class="search-wrap">
+                            <svg class="ico"><use href="#i-search"/></svg>
+                            <input type="search" id="homeSearch" class="search" placeholder="Cari merchant / catatan..." aria-label="Cari transaksi bulan ini" />
+                        </label>
+                        <div class="env-sort-wrap">
+                            <button class="env-sort-icon-btn" id="homeFilterBtn" type="button" aria-label="Urutkan &amp; Filter Transaksi" title="Urutkan &amp; Filter">
+                                <svg class="ico"><use href="#i-swap"/></svg>
+                                <span class="env-sort-dot hidden" id="homeFilterDot" aria-hidden="true"></span>
+                            </button>
+                            <div class="env-sort-menu hidden" id="homeFilterMenu" role="menu"></div>
+                        </div>
+                    </div>
+                    <div class="tx-filter-meta hidden" id="homeFilterMeta"></div>
                     <div class="tx-list" id="homeList"></div>
                 </section>
 
@@ -307,11 +437,20 @@
                     <button class="icon-btn" type="button" data-month="1" aria-label="Bulan berikutnya"><svg class="ico"><use href="#i-next"/></svg></button>
                 </div>
                 <div class="summary3" id="histSummary"></div>
-                <label class="search-wrap">
-                    <svg class="ico"><use href="#i-search"/></svg>
-                    <input type="search" id="histSearch" class="search" placeholder="Cari merchant / kategori / catatan..." aria-label="Cari riwayat" />
-                </label>
-                <div class="chips" id="histFilters"></div>
+                <div class="env-search-row">
+                    <label class="search-wrap">
+                        <svg class="ico"><use href="#i-search"/></svg>
+                        <input type="search" id="histSearch" class="search" placeholder="Cari merchant / kategori / catatan..." aria-label="Cari riwayat" />
+                    </label>
+                    <div class="env-sort-wrap">
+                        <button class="env-sort-icon-btn" id="histFilterBtn" type="button" aria-label="Urutkan &amp; Filter Riwayat" title="Urutkan &amp; Filter">
+                            <svg class="ico"><use href="#i-swap"/></svg>
+                            <span class="env-sort-dot hidden" id="histFilterDot" aria-hidden="true"></span>
+                        </button>
+                        <div class="env-sort-menu hidden" id="histFilterMenu" role="menu"></div>
+                    </div>
+                </div>
+                <div class="tx-filter-meta hidden" id="histFilterMeta"></div>
                 <div id="histList"></div>
             </div>
         </section>
@@ -491,6 +630,26 @@
                     </div>
                     <div id="recurringList" class="rec-list"></div>
                 </section>
+                <section class="card span-2" id="moneyVaultCard">
+                    <div class="card-head">
+                        <div>
+                            <h2>🏦 Kantong Bank &amp; Deposito</h2>
+                            <p class="card-sub">Sub-kantong Krom/Bank Digital, auto-debit bulanan, bunga tgl 28 (pajak 20%), &amp; deposito.</p>
+                        </div>
+                        <button class="btn btn-soft btn-sm" type="button" data-action="open-vault">Kelola ›</button>
+                    </div>
+                    <div id="moneyVaultSummary"></div>
+                </section>
+                <section class="card span-2" id="moneyCryptoCard">
+                    <div class="card-head">
+                        <div>
+                            <h2>🪙 Portofolio Crypto</h2>
+                            <p class="card-sub">Pantau nilai koin IDR secara live (CoinGecko + Indodax) &amp; sinkron Sheet.</p>
+                        </div>
+                        <button class="btn btn-soft btn-sm" type="button" data-goto="crypto">Buka ›</button>
+                    </div>
+                    <div id="moneyCryptoSummary"></div>
+                </section>
                 <section class="card span-2" id="moneyEnvelopeCard">
                     <div class="card-head">
                         <div>
@@ -501,6 +660,51 @@
                     </div>
                     <div id="moneyEnvelopeSummary"></div>
                 </section>
+            </div>
+        </section>
+
+        <!-- CRYPTO PORTFOLIO -->
+        <section class="page hidden" id="page-crypto" data-page="crypto">
+            <header class="hero hero-sm">
+                <span class="sparkle s1" aria-hidden="true">✦</span>
+                <span class="sparkle s2" aria-hidden="true">✦</span>
+                <div class="hero-top">
+                    <div class="hero-brand">
+                        <div>
+                            <div class="hero-greet">🪙 Portofolio &amp; Harga Crypto</div>
+                            <div class="hero-date" id="cryptoSourceSub">CoinGecko · Indodax IDR</div>
+                        </div>
+                    </div>
+                    <div class="hero-actions" style="display:flex">
+                        <button class="hero-btn" type="button" data-action="refresh-crypto" id="cryptoRefreshBtn" aria-label="Perbarui harga" title="Perbarui harga">
+                            <svg class="ico"><use href="#i-refresh"/></svg>
+                        </button>
+                        <button class="hero-btn" type="button" data-action="add-crypto" aria-label="Tambah Aset Crypto" title="Tambah Aset Crypto">
+                            <svg class="ico"><use href="#i-plus"/></svg>
+                        </button>
+                    </div>
+                </div>
+                <div class="hero-label">Total Nilai Portofolio</div>
+                <div class="hero-balance" id="cryptoTotalIdr">—</div>
+                <div class="env-hero-badges">
+                    <span class="env-pill-badge" id="cryptoPnlBadge">PnL: —</span>
+                    <span class="env-pill-badge" id="cryptoCountBadge">0 aset dimiliki</span>
+                </div>
+            </header>
+            <div class="page-body">
+                <div class="crypto-top-bar">
+                    <label class="search-wrap" style="flex:1;margin-bottom:0">
+                        <svg class="ico"><use href="#i-search"/></svg>
+                        <input type="search" id="cryptoSearch" class="search" placeholder="Cari BTC, ETH, SOL, XRP, HYPE, PEPE..." aria-label="Cari koin crypto" />
+                    </label>
+                    <button class="btn btn-primary btn-sm" type="button" data-action="add-crypto"><svg class="ico"><use href="#i-plus"/></svg>Aset</button>
+                </div>
+                <div id="cryptoHoldingsList" class="crypto-list"></div>
+                <div class="block-head" style="margin-top:16px">
+                    <h2>📈 Harga Pasar Populer (IDR)</h2>
+                    <span class="card-sub" id="cryptoRateLabel"></span>
+                </div>
+                <div id="cryptoMarketList" class="crypto-list"></div>
             </div>
         </section>
 
