@@ -11,8 +11,8 @@
  */
 "use strict";
 
-const APP_VERSION = "3.4.4";
-const APK_FILENAME = "Catalyst-v3.4.4-release.apk";
+const APP_VERSION = "3.4.5";
+const APK_FILENAME = "Catalyst-v3.4.5-release.apk";
 const APK_SIZE_LABEL = "~38,6 MB";
 function apkDownloadUrl() {
   return (typeof window !== "undefined" && window.CATALYST_APK_URL && String(window.CATALYST_APK_URL).trim())
@@ -2867,22 +2867,19 @@ function openMoneyOrderSheet() {
       <div class="sheet-note-box">
         <span>${isCloud ? "☁️" : "💾"}</span>
         <span>${isCloud
-          ? "Atur urutan kartu di menu Money pakai tombol ▲/▼ lalu tekan <b>Simpan Urutan</b>. Tata letak otomatis tersinkron ke Cloud &amp; tetap terjaga saat aplikasi di-install ulang."
-          : "Atur urutan kartu di menu Money pakai tombol ▲/▼ lalu tekan <b>Simpan Urutan</b>. Gunakan Cloud Sync atau Backup JSON agar urutan tetap terjaga saat install ulang."}</span>
+          ? "Tahan lalu geser kartu ke atas atau bawah untuk mengubah urutan, lalu tekan <b>Simpan Urutan</b>. Tata letak tersinkron ke Cloud &amp; tetap terjaga saat install ulang."
+          : "Tahan lalu geser kartu ke atas atau bawah untuk mengubah urutan, lalu tekan <b>Simpan Urutan</b>. Gunakan Cloud Sync atau Backup JSON agar urutan tetap terjaga saat install ulang."}</span>
       </div>
-      <div class="field-label" style="margin-top:12px">Urutan Menu Money (${draft.length} kartu)</div>
-      <div>
+      <div class="field-label" style="margin-top:12px">Tahan &amp; Geser untuk Mengurutkan (${draft.length} kartu)</div>
+      <div id="moneyOrderList" class="money-drag-list">
         ${draft.map((id, idx) => {
           const meta = MONEY_SECTIONS_META[id] || { emoji: "👛", title: id, desc: "" };
           return `
-            <div class="stats-cfg-row">
+            <div class="stats-cfg-row money-drag-row" data-money-drag-id="${id}">
               <span class="money-order-rank">${idx + 1}</span>
               <span class="emo" aria-hidden="true">${meta.emoji}</span>
               <div class="meta"><b>${esc(meta.title)}</b><span>${esc(meta.desc)}</span></div>
-              <div class="stats-cfg-arrows">
-                <button class="icon-btn icon-btn-sm" type="button" data-money-move="${idx}:-1" ${idx === 0 ? "disabled" : ""} aria-label="Naikkan ${esc(meta.title)}">▲</button>
-                <button class="icon-btn icon-btn-sm" type="button" data-money-move="${idx}:1" ${idx === draft.length - 1 ? "disabled" : ""} aria-label="Turunkan ${esc(meta.title)}">▼</button>
-              </div>
+              <span class="money-drag-handle" aria-hidden="true" title="Tahan lalu geser">☰</span>
             </div>`;
         }).join("")}
       </div>
@@ -2891,19 +2888,121 @@ function openMoneyOrderSheet() {
         <button class="btn btn-primary" type="button" id="moneyOrderSave">Simpan Urutan ✓</button>
       </div>`;
 
-    body.querySelectorAll("[data-money-move]").forEach((btn) => btn.addEventListener("click", () => {
-      const [idxStr, deltaStr] = btn.dataset.moneyMove.split(":");
-      const idx = Number(idxStr);
-      const target = idx + Number(deltaStr);
-      if (target < 0 || target >= draft.length) return;
-      [draft[idx], draft[target]] = [draft[target], draft[idx]];
-      draw(body);
-    }));
+    const listEl = body.querySelector("#moneyOrderList");
+    const syncRanksAndDraft = () => {
+      const rows = [...listEl.querySelectorAll(".money-drag-row")];
+      draft = rows.map((r) => r.dataset.moneyDragId);
+      rows.forEach((r, i) => {
+        const badge = r.querySelector(".money-order-rank");
+        if (badge) badge.textContent = String(i + 1);
+      });
+    };
+
+    listEl.querySelectorAll(".money-drag-row").forEach((row) => {
+      row.addEventListener("contextmenu", (e) => e.preventDefault());
+      row.addEventListener("pointerdown", (startEv) => {
+        if (startEv.button !== 0 && startEv.pointerType === "mouse") return;
+        const pointerId = startEv.pointerId;
+        const startY = startEv.clientY;
+        const startX = startEv.clientX;
+        const isHandle = !!startEv.target.closest(".money-drag-handle");
+        const holdDelay = startEv.pointerType === "touch" ? (isHandle ? 100 : 220) : (isHandle ? 0 : 140);
+        let active = false;
+        let anchorY = startY;
+        let timer = null;
+
+        const activate = () => {
+          if (active) return;
+          active = true;
+          anchorY = lastY;
+          row.classList.add("dragging");
+          listEl.classList.add("is-dragging");
+          try { row.setPointerCapture(pointerId); } catch (_) { /* abaikan */ }
+          if (navigator.vibrate) { try { navigator.vibrate(15); } catch (_) {} }
+        };
+
+        let lastY = startY;
+        if (holdDelay === 0) {
+          activate();
+        } else {
+          timer = setTimeout(activate, holdDelay);
+        }
+
+        const onMove = (ev) => {
+          if (ev.pointerId !== pointerId) return;
+          lastY = ev.clientY;
+          if (!active) {
+            if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > 10) {
+              cleanup();
+            }
+            return;
+          }
+          ev.preventDefault();
+          const dy = ev.clientY - anchorY;
+          row.style.transform = `translateY(${dy}px) scale(1.02)`;
+
+          const rect = row.getBoundingClientRect();
+          const midY = rect.top + rect.height / 2;
+          const prev = row.previousElementSibling;
+          const next = row.nextElementSibling;
+          if (prev && prev.classList.contains("money-drag-row")) {
+            const pRect = prev.getBoundingClientRect();
+            if (midY < pRect.top + pRect.height / 2) {
+              const beforeTop = row.getBoundingClientRect().top;
+              listEl.insertBefore(row, prev);
+              const afterTop = row.getBoundingClientRect().top;
+              anchorY += (afterTop - beforeTop);
+              row.style.transform = `translateY(${ev.clientY - anchorY}px) scale(1.02)`;
+              syncRanksAndDraft();
+              if (navigator.vibrate) { try { navigator.vibrate(8); } catch (_) {} }
+              return;
+            }
+          }
+          if (next && next.classList.contains("money-drag-row")) {
+            const nRect = next.getBoundingClientRect();
+            if (midY > nRect.top + nRect.height / 2) {
+              const beforeTop = row.getBoundingClientRect().top;
+              listEl.insertBefore(next, row);
+              const afterTop = row.getBoundingClientRect().top;
+              anchorY += (afterTop - beforeTop);
+              row.style.transform = `translateY(${ev.clientY - anchorY}px) scale(1.02)`;
+              syncRanksAndDraft();
+              if (navigator.vibrate) { try { navigator.vibrate(8); } catch (_) {} }
+            }
+          }
+        };
+
+        const cleanup = () => {
+          if (timer) { clearTimeout(timer); timer = null; }
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onEnd);
+          window.removeEventListener("pointercancel", onEnd);
+          if (active) {
+            row.classList.remove("dragging");
+            row.style.transform = "";
+            listEl.classList.remove("is-dragging");
+            try { if (row.hasPointerCapture(pointerId)) row.releasePointerCapture(pointerId); } catch (_) { /* abaikan */ }
+            syncRanksAndDraft();
+          }
+        };
+
+        const onEnd = (ev) => {
+          if (ev.pointerId !== pointerId) return;
+          cleanup();
+        };
+
+        window.addEventListener("pointermove", onMove, { passive: false });
+        window.addEventListener("pointerup", onEnd);
+        window.addEventListener("pointercancel", onEnd);
+      });
+    });
+
     body.querySelector("#moneyOrderReset").addEventListener("click", () => {
       draft = DEFAULT_MONEY_ORDER.slice();
       draw(body);
     });
     body.querySelector("#moneyOrderSave").addEventListener("click", () => {
+      syncRanksAndDraft();
       saveMoneyOrder(draft, { sync: true });
       applyMoneyOrderToDom();
       closeSheet();

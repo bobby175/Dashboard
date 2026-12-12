@@ -1338,6 +1338,24 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--p
 }
 .stats-cfg-row .emo { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: var(--surface-2); font-size: 16px; flex: none; }
 .money-order-rank { width: 22px; height: 22px; border-radius: 999px; display: grid; place-items: center; background: var(--primary-soft); color: var(--on-primary-soft); font-size: 11px; font-weight: 900; flex: none; }
+.money-drag-list { position: relative; }
+.money-drag-list.is-dragging { touch-action: none; }
+.money-drag-row {
+    cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    transition: box-shadow 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+    position: relative; z-index: 1;
+}
+.money-drag-row.dragging {
+    cursor: grabbing; z-index: 5; touch-action: none;
+    border-color: var(--primary); background: var(--surface);
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.18);
+}
+.money-drag-row.dragging .money-order-rank { background: var(--primary); color: #fff; }
+.money-drag-handle {
+    width: 30px; height: 30px; display: grid; place-items: center; flex: none;
+    color: var(--muted); font-size: 17px; line-height: 1; touch-action: none;
+}
+.money-drag-row.dragging .money-drag-handle { color: var(--primary); }
 .sheet-note-box { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border-radius: 14px; background: var(--primary-soft); color: var(--on-primary-soft); font-size: 12px; line-height: 1.45; font-weight: 600; }
 .stats-cfg-row .meta { flex: 1; min-width: 0; }
 .stats-cfg-row .meta b { display: block; font-size: 13.5px; font-weight: 800; }

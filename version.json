@@ -1,7 +1,7 @@
 {
-  "versionCode": 6,
-  "versionName": "3.4.4",
-  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.4.4-release.apk",
-  "releaseNotes": "Ikon pengaturan menu Money kini transparan tanpa kontainer/teks seperti Statistik, serta unduh & pasang pembaruan langsung di dalam aplikasi tanpa keluar ke browser.",
+  "versionCode": 7,
+  "versionName": "3.4.5",
+  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.4.5-release.apk",
+  "releaseNotes": "Fix bug menu money",
   "publishedAt": "2026-12-12"
 }
