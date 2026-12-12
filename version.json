@@ -1,7 +1,7 @@
 {
-  "versionCode": 7,
-  "versionName": "3.4.5",
-  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.4.5-release.apk",
-  "releaseNotes": "Fix bug menu money",
+  "versionCode": 8,
+  "versionName": "3.4.6",
+  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.4.6-release.apk",
+  "releaseNotes": "Auto-hapus file APK cache otomatis setelah pembaruan berhasil terpasang.",
   "publishedAt": "2026-12-12"
 }
