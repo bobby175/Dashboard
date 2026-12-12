@@ -1,7 +1,7 @@
 {
-  "versionCode": 8,
-  "versionName": "3.4.6",
-  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.4.6-release.apk",
-  "releaseNotes": "Auto-hapus file APK cache otomatis setelah pembaruan berhasil terpasang.",
+  "versionCode": 9,
+  "versionName": "3.4.7",
+  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.4.7-release.apk",
+  "releaseNotes": "Bug fix",
   "publishedAt": "2026-12-12"
 }

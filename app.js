@@ -11,8 +11,8 @@
  */
 "use strict";
 
-const APP_VERSION = "3.4.6";
-const APK_FILENAME = "Catalyst-v3.4.6-release.apk";
+const APP_VERSION = "3.4.7";
+const APK_FILENAME = "Catalyst-v3.4.7-release.apk";
 const APK_SIZE_LABEL = "~38,6 MB";
 function apkDownloadUrl() {
   return (typeof window !== "undefined" && window.CATALYST_APK_URL && String(window.CATALYST_APK_URL).trim())
@@ -2938,37 +2938,43 @@ function openMoneyOrderSheet() {
             return;
           }
           ev.preventDefault();
-          const dy = ev.clientY - anchorY;
-          row.style.transform = `translateY(${dy}px) scale(1.02)`;
+          row.style.transform = `translateY(${ev.clientY - anchorY}px) scale(1.02)`;
 
-          const rect = row.getBoundingClientRect();
-          const midY = rect.top + rect.height / 2;
-          const prev = row.previousElementSibling;
-          const next = row.nextElementSibling;
-          if (prev && prev.classList.contains("money-drag-row")) {
-            const pRect = prev.getBoundingClientRect();
-            if (midY < pRect.top + pRect.height / 2) {
-              const beforeTop = row.getBoundingClientRect().top;
-              listEl.insertBefore(row, prev);
-              const afterTop = row.getBoundingClientRect().top;
-              anchorY += (afterTop - beforeTop);
-              row.style.transform = `translateY(${ev.clientY - anchorY}px) scale(1.02)`;
-              syncRanksAndDraft();
-              if (navigator.vibrate) { try { navigator.vibrate(8); } catch (_) {} }
-              return;
+          let swapped = false;
+          for (let guard = 0; guard < 12; guard++) {
+            const rect = row.getBoundingClientRect();
+            const midY = rect.top + rect.height / 2;
+            const prev = row.previousElementSibling;
+            if (prev && prev.classList.contains("money-drag-row")) {
+              const pRect = prev.getBoundingClientRect();
+              if (midY < pRect.top + pRect.height / 2) {
+                const beforeTop = rect.top;
+                listEl.insertBefore(row, prev);
+                const afterTop = row.getBoundingClientRect().top;
+                anchorY += (afterTop - beforeTop);
+                row.style.transform = `translateY(${ev.clientY - anchorY}px) scale(1.02)`;
+                swapped = true;
+                continue;
+              }
             }
+            const next = row.nextElementSibling;
+            if (next && next.classList.contains("money-drag-row")) {
+              const nRect = next.getBoundingClientRect();
+              if (midY > nRect.top + nRect.height / 2) {
+                const beforeTop = rect.top;
+                listEl.insertBefore(next, row);
+                const afterTop = row.getBoundingClientRect().top;
+                anchorY += (afterTop - beforeTop);
+                row.style.transform = `translateY(${ev.clientY - anchorY}px) scale(1.02)`;
+                swapped = true;
+                continue;
+              }
+            }
+            break;
           }
-          if (next && next.classList.contains("money-drag-row")) {
-            const nRect = next.getBoundingClientRect();
-            if (midY > nRect.top + nRect.height / 2) {
-              const beforeTop = row.getBoundingClientRect().top;
-              listEl.insertBefore(next, row);
-              const afterTop = row.getBoundingClientRect().top;
-              anchorY += (afterTop - beforeTop);
-              row.style.transform = `translateY(${ev.clientY - anchorY}px) scale(1.02)`;
-              syncRanksAndDraft();
-              if (navigator.vibrate) { try { navigator.vibrate(8); } catch (_) {} }
-            }
+          if (swapped) {
+            syncRanksAndDraft();
+            if (navigator.vibrate) { try { navigator.vibrate(8); } catch (_) {} }
           }
         };
 
