@@ -11,8 +11,8 @@
  */
 "use strict";
 
-const APP_VERSION = "3.4.2";
-const APK_FILENAME = "Catalyst-v3.4.2-release.apk";
+const APP_VERSION = "3.4.3";
+const APK_FILENAME = "Catalyst-v3.4.3-release.apk";
 const APK_SIZE_LABEL = "~38,6 MB";
 function apkDownloadUrl() {
   return (typeof window !== "undefined" && window.CATALYST_APK_URL && String(window.CATALYST_APK_URL).trim())
@@ -28,6 +28,7 @@ function isAndroidDevice() {
 const LS_KEY = "ck_dashboard_config_v1";
 const LS_HIDE = "ck_dashboard_hide";
 const LS_ACCOUNT_ORDER = "ck_dashboard_account_order";
+const LS_MONEY_ORDER = "ck_dashboard_money_order_v1";
 const LS_ADDED_ACCOUNTS = "ck_dashboard_added_accounts_v1";
 const LS_ACCOUNT_PREFS_AT = "ck_dashboard_account_prefs_at_v1";
 const LS_ACCOUNT_PREFS_DIRTY = "ck_dashboard_account_prefs_dirty_v1";
@@ -448,12 +449,78 @@ function saveAccountOrder(order, { sync = true } = {}) {
   if (sync) markAccountPrefsDirtyAndPush();
   return next;
 }
+const DEFAULT_MONEY_ORDER = ["debt", "vault", "crypto", "budget", "goal", "recurring", "envelope"];
+const MONEY_SECTIONS_META = {
+  debt: { emoji: "🤝", title: "Hutang & Piutang", desc: "Cicilan & riwayat pembayaran" },
+  vault: { emoji: "🏦", title: "Kantong Bank & Deposito", desc: "Sub-kantong, bunga tgl 28 & deposito" },
+  crypto: { emoji: "🪙", title: "Portofolio Crypto", desc: "Harga live IDR/USD & profit" },
+  budget: { emoji: "🧮", title: "Budget Bulanan", desc: "Batas belanja per kategori" },
+  goal: { emoji: "🎯", title: "Goal Tabungan", desc: "Target tabungan & progres" },
+  recurring: { emoji: "🔁", title: "Transaksi Berulang", desc: "Jadwal rutin gaji & tagihan" },
+  envelope: { emoji: "💌", title: "Amplop Resepsi", desc: "Catatan amplop & kado acara" },
+};
+function normalizeMoneyOrder(raw) {
+  const valid = new Set(DEFAULT_MONEY_ORDER);
+  const out = [];
+  const seen = new Set();
+  (Array.isArray(raw) ? raw : []).forEach((item) => {
+    const id = String(item || "").trim().toLowerCase();
+    if (!id || !valid.has(id) || seen.has(id)) return;
+    seen.add(id);
+    out.push(id);
+  });
+  DEFAULT_MONEY_ORDER.forEach((id) => {
+    if (!seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  });
+  return out;
+}
+function savedMoneyOrder() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LS_MONEY_ORDER) || "[]");
+    if (!Array.isArray(raw) || raw.length === 0) return [];
+    const valid = new Set(DEFAULT_MONEY_ORDER);
+    const filtered = raw.map((x) => String(x || "").trim().toLowerCase()).filter((x) => valid.has(x));
+    return filtered.length > 0 ? normalizeMoneyOrder(filtered) : [];
+  } catch (e) {
+    return [];
+  }
+}
+function effectiveMoneyOrder() {
+  return normalizeMoneyOrder(savedMoneyOrder());
+}
+function saveMoneyOrder(order, { sync = true } = {}) {
+  const next = normalizeMoneyOrder(order);
+  try { localStorage.setItem(LS_MONEY_ORDER, JSON.stringify(next)); } catch (e) { /* abaikan */ }
+  if (sync) markAccountPrefsDirtyAndPush();
+  return next;
+}
+function applyMoneyOrderToDom() {
+  const grid = document.getElementById("moneyGrid");
+  if (!grid) return;
+  const order = effectiveMoneyOrder();
+  const budgetIdx = order.indexOf("budget");
+  const goalIdx = order.indexOf("goal");
+  const pairAdjacent = budgetIdx >= 0 && goalIdx >= 0 && Math.abs(budgetIdx - goalIdx) === 1;
+  order.forEach((id) => {
+    const sec = grid.querySelector(`[data-money-sec="${id}"]`);
+    if (!sec) return;
+    if (id === "budget" || id === "goal") {
+      sec.classList.toggle("span-2", !pairAdjacent);
+    }
+    grid.appendChild(sec);
+  });
+}
+
 function currentAccountPrefsPayload() {
   const at = Number(localStorage.getItem(LS_ACCOUNT_PREFS_AT) || 0) || Date.now();
   return {
     accountOrder: normalizedAccountOrder(loadAddedAccounts()),
     addedAccounts: loadAddedAccounts(),
     customAccountGroups: {},
+    moneyOrder: effectiveMoneyOrder(),
     updatedAt: at,
   };
 }
@@ -471,36 +538,61 @@ function pushAccountPrefsToCloud(force = false) {
   if (!state.url || isLocalMode() || accountPrefsSyncInFlight) return;
   accountPrefsSyncInFlight = true;
   const payload = currentAccountPrefsPayload();
+  const curMoneyOrder = effectiveMoneyOrder();
+  const hasCustomMoneyOrder = savedMoneyOrder().length > 0 && JSON.stringify(curMoneyOrder) !== JSON.stringify(DEFAULT_MONEY_ORDER);
   api.accountPrefsSync(payload, force)
     .then((res) => {
       if (res && res.accountPrefs) {
+        const respVer = Number(res.apiVersion) || 0;
+        const moneyPersisted = respVer >= 9 ||
+          (Array.isArray(res.accountPrefs.moneyOrder) && res.accountPrefs.moneyOrder.length > 0) ||
+          !hasCustomMoneyOrder;
         try {
-          localStorage.removeItem(LS_ACCOUNT_PREFS_DIRTY);
-          localStorage.setItem(LS_ACCOUNT_PREFS_AT, String(Number(res.accountPrefs.updatedAt) || payload.updatedAt));
-          localStorage.setItem(LS_ACCOUNT_PREFS_SYNCED_URL, state.url);
+          if (moneyPersisted) {
+            localStorage.removeItem(LS_ACCOUNT_PREFS_DIRTY);
+            localStorage.setItem(LS_ACCOUNT_PREFS_AT, String(Number(res.accountPrefs.updatedAt) || payload.updatedAt));
+            localStorage.setItem(LS_ACCOUNT_PREFS_SYNCED_URL, state.url);
+          }
         } catch (e) { /* abaikan */ }
       }
     })
-    .catch(() => { /* jika offline / Code.gs belum v8, akan otomatis retry saat sync berikutnya */ })
+    .catch(() => { /* jika offline / Code.gs belum v8-v9, akan otomatis retry saat sync berikutnya */ })
     .finally(() => { accountPrefsSyncInFlight = false; });
 }
 function reconcileCloudAccountPrefs(cloud, apiVersion) {
   if (!cloud || typeof cloud !== "object") return;
   const cloudOrder = dedupAccountOrder(cloud.accountOrder || []);
   const cloudAdded = dedupAccountOrder(cloud.addedAccounts || []);
+  const cloudMoneyOrder = Array.isArray(cloud.moneyOrder) && cloud.moneyOrder.length > 0
+    ? normalizeMoneyOrder(cloud.moneyOrder)
+    : [];
   const cloudAt = Number(cloud.updatedAt) || 0;
   const localDirty = localStorage.getItem(LS_ACCOUNT_PREFS_DIRTY) === "1";
   const localAt = Number(localStorage.getItem(LS_ACCOUNT_PREFS_AT) || 0);
   const alreadySynced = localStorage.getItem(LS_ACCOUNT_PREFS_SYNCED_URL) === state.url;
-  const cloudEmpty = cloudAt <= 0 && cloudOrder.length === 0 && cloudAdded.length === 0;
+  const curMoneySaved = savedMoneyOrder();
+  const hasCustomLocalMoney = curMoneySaved.length > 0 && JSON.stringify(curMoneySaved) !== JSON.stringify(DEFAULT_MONEY_ORDER);
+  const cloudEmpty = cloudAt <= 0 && cloudOrder.length === 0 && cloudAdded.length === 0 && cloudMoneyOrder.length === 0;
+  const localHasCustomMoneyNotOnCloud = apiVersion >= 9 && cloudMoneyOrder.length === 0 && hasCustomLocalMoney;
 
-  if (localDirty || (cloudEmpty && !alreadySynced && (savedAccountOrder().length > 0 || loadAddedAccounts().length > 0)) || (localAt > cloudAt && localAt > 0)) {
-    if (apiVersion >= 8) pushAccountPrefsToCloud(localDirty);
+  if (
+    localDirty ||
+    localHasCustomMoneyNotOnCloud ||
+    (cloudEmpty && !alreadySynced && (savedAccountOrder().length > 0 || loadAddedAccounts().length > 0 || curMoneySaved.length > 0)) ||
+    (localAt > cloudAt && localAt > 0)
+  ) {
+    if (apiVersion >= 8) pushAccountPrefsToCloud(localDirty || localHasCustomMoneyNotOnCloud);
     return;
   }
-  if (cloudOrder.length > 0 || cloudAdded.length > 0) {
-    saveAddedAccounts(cloudAdded, { sync: false });
-    if (cloudOrder.length > 0) saveAccountOrder(cloudOrder, { sync: false });
+  if (cloudOrder.length > 0 || cloudAdded.length > 0 || cloudMoneyOrder.length > 0) {
+    if (cloudOrder.length > 0 || cloudAdded.length > 0) {
+      saveAddedAccounts(cloudAdded, { sync: false });
+      if (cloudOrder.length > 0) saveAccountOrder(cloudOrder, { sync: false });
+    }
+    if (cloudMoneyOrder.length > 0) {
+      saveMoneyOrder(cloudMoneyOrder, { sync: false });
+      applyMoneyOrderToDom();
+    }
     try {
       localStorage.removeItem(LS_ACCOUNT_PREFS_DIRTY);
       if (cloudAt > 0) localStorage.setItem(LS_ACCOUNT_PREFS_AT, String(cloudAt));
@@ -2767,7 +2859,62 @@ function openStatsConfigSheet() {
 }
 
 // ---------------- Money: hutang, budget, goal, berulang, crypto, resepsi ----------------
+function openMoneyOrderSheet() {
+  let draft = effectiveMoneyOrder().slice();
+  const isCloud = !!(state.url && !isLocalMode());
+  const draw = (body) => {
+    body.innerHTML = `
+      <div class="sheet-note-box">
+        <span>${isCloud ? "☁️" : "💾"}</span>
+        <span>${isCloud
+          ? "Atur urutan kartu di menu Money pakai tombol ▲/▼ lalu tekan <b>Simpan Urutan</b>. Tata letak otomatis tersinkron ke Cloud &amp; tetap terjaga saat aplikasi di-install ulang."
+          : "Atur urutan kartu di menu Money pakai tombol ▲/▼ lalu tekan <b>Simpan Urutan</b>. Gunakan Cloud Sync atau Backup JSON agar urutan tetap terjaga saat install ulang."}</span>
+      </div>
+      <div class="field-label" style="margin-top:12px">Urutan Menu Money (${draft.length} kartu)</div>
+      <div>
+        ${draft.map((id, idx) => {
+          const meta = MONEY_SECTIONS_META[id] || { emoji: "👛", title: id, desc: "" };
+          return `
+            <div class="stats-cfg-row">
+              <span class="money-order-rank">${idx + 1}</span>
+              <span class="emo" aria-hidden="true">${meta.emoji}</span>
+              <div class="meta"><b>${esc(meta.title)}</b><span>${esc(meta.desc)}</span></div>
+              <div class="stats-cfg-arrows">
+                <button class="icon-btn icon-btn-sm" type="button" data-money-move="${idx}:-1" ${idx === 0 ? "disabled" : ""} aria-label="Naikkan ${esc(meta.title)}">▲</button>
+                <button class="icon-btn icon-btn-sm" type="button" data-money-move="${idx}:1" ${idx === draft.length - 1 ? "disabled" : ""} aria-label="Turunkan ${esc(meta.title)}">▼</button>
+              </div>
+            </div>`;
+        }).join("")}
+      </div>
+      <div class="form-actions" style="margin-top:14px">
+        <button class="btn btn-ghost" type="button" id="moneyOrderReset">↺ Default</button>
+        <button class="btn btn-primary" type="button" id="moneyOrderSave">Simpan Urutan ✓</button>
+      </div>`;
+
+    body.querySelectorAll("[data-money-move]").forEach((btn) => btn.addEventListener("click", () => {
+      const [idxStr, deltaStr] = btn.dataset.moneyMove.split(":");
+      const idx = Number(idxStr);
+      const target = idx + Number(deltaStr);
+      if (target < 0 || target >= draft.length) return;
+      [draft[idx], draft[target]] = [draft[target], draft[idx]];
+      draw(body);
+    }));
+    body.querySelector("#moneyOrderReset").addEventListener("click", () => {
+      draft = DEFAULT_MONEY_ORDER.slice();
+      draw(body);
+    });
+    body.querySelector("#moneyOrderSave").addEventListener("click", () => {
+      saveMoneyOrder(draft, { sync: true });
+      applyMoneyOrderToDom();
+      closeSheet();
+      toast(isCloud ? "Tata letak menu Money disimpan & disinkronkan ✓" : "Tata letak menu Money disimpan ✓");
+    });
+  };
+  openSheet("Atur Tata Letak Money ⚙️", "<div></div>", draw);
+}
+
 function renderMoney() {
+  applyMoneyOrderToDom();
   renderMoneyVaultSummary();
   renderMoneyCryptoSummary();
   renderMoneyEnvelopeSummary();
@@ -7602,6 +7749,7 @@ function exportBackupJson() {
       hideBalance: !!state.hide,
       addedAccounts: loadAddedAccounts(),
       accountOrder: normalizedAccountOrder(),
+      moneyOrder: effectiveMoneyOrder(),
       useLocalDatabase: isLocalMode(),
       receptionModeEnabled: !!state.receptionMode,
       envelopeWebhookUrl: state.envCfg ? state.envCfg.url : "",
@@ -7648,6 +7796,13 @@ function restoreBackupPayloadWeb(obj) {
   applyData(data);
   if (Array.isArray(s.addedAccounts)) {
     s.addedAccounts.forEach((a) => addAddedAccount(a));
+  }
+  if (Array.isArray(s.accountOrder) && s.accountOrder.length > 0) {
+    saveAccountOrder(s.accountOrder, { sync: false });
+  }
+  if (Array.isArray(s.moneyOrder) && s.moneyOrder.length > 0) {
+    saveMoneyOrder(s.moneyOrder, { sync: false });
+    applyMoneyOrderToDom();
   }
   if (Array.isArray(s.noSpendCheckIns)) {
     saveNoSpendDates(s.noSpendCheckIns);
@@ -8417,6 +8572,7 @@ function bindEvents() {
       case "open-streak": return openStreakSheet();
       case "toggle-no-spend": return toggleNoSpendToday();
       case "open-vault": return openBankVaultSheet(state.vaultBank || "Krom Bank");
+      case "money-order": return openMoneyOrderSheet();
       case "add": return openAddMenu();
       case "add-account": return openAddAccountCatalogSheet();
       case "add-crypto": return openCryptoForm();

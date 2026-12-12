@@ -1331,6 +1331,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--p
     border: 1px solid var(--line); border-radius: 16px; background: var(--surface); margin-bottom: 8px;
 }
 .stats-cfg-row .emo { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: var(--surface-2); font-size: 16px; flex: none; }
+.money-order-rank { width: 22px; height: 22px; border-radius: 999px; display: grid; place-items: center; background: var(--primary-soft); color: var(--on-primary-soft); font-size: 11px; font-weight: 900; flex: none; }
+.sheet-note-box { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border-radius: 14px; background: var(--primary-soft); color: var(--on-primary-soft); font-size: 12px; line-height: 1.45; font-weight: 600; }
 .stats-cfg-row .meta { flex: 1; min-width: 0; }
 .stats-cfg-row .meta b { display: block; font-size: 13.5px; font-weight: 800; }
 .stats-cfg-row .meta span { display: block; font-size: 11.5px; color: var(--muted); font-weight: 600; }

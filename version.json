@@ -1,7 +1,7 @@
 {
-  "versionCode": 4,
-  "versionName": "3.4.2",
-  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.4.2-release.apk",
-  "releaseNotes": "Ikon Api Streak kini transparan tanpa kontainer di HP & Web, tampilan versi aplikasi lebih ringkas tanpa nomor build.",
-  "publishedAt": "2026-12-09"
+  "versionCode": 5,
+  "versionName": "3.4.3",
+  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.4.3-release.apk",
+  "releaseNotes": "Penyesuaian menu Money: tata letak & urutan kartu kini bisa diatur, disimpan, dan tetap terjaga saat install ulang.",
+  "publishedAt": "2026-12-12"
 }

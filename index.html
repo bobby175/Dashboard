@@ -582,11 +582,14 @@
                 <span class="sparkle s2" aria-hidden="true">✦</span>
                 <div class="hero-title-row">
                     <h1>👛 Money</h1>
+                    <button class="hero-btn hero-btn-pill" type="button" data-action="money-order" title="Atur tata letak &amp; urutan menu Money" aria-label="Atur Tata Letak Money">
+                        <svg class="ico"><use href="#i-gear"/></svg><span>Atur</span>
+                    </button>
                 </div>
                 <p class="hero-sub">Kelola hutang &amp; cicilan, budget bulanan, goal tabungan, dan jadwal rutin.</p>
             </header>
-            <div class="page-body grid-2 money-grid">
-                <section class="card span-2">
+            <div class="page-body grid-2 money-grid" id="moneyGrid">
+                <section class="card span-2" data-money-sec="debt">
                     <div class="card-head">
                         <div>
                             <h2>🤝 Hutang &amp; Piutang</h2>
@@ -598,7 +601,7 @@
                     <div id="debtControls" class="debt-controls"></div>
                     <div id="debtList" class="debt-list"></div>
                 </section>
-                <section class="card">
+                <section class="card" data-money-sec="budget">
                     <div class="card-head">
                         <div>
                             <h2>🧮 Budget Bulanan</h2>
@@ -613,14 +616,14 @@
                     <div id="budgetList" class="prog-list"></div>
                     <div id="budgetCopy"></div>
                 </section>
-                <section class="card">
+                <section class="card" data-money-sec="goal">
                     <div class="card-head">
                         <h2>🎯 Goal Tabungan</h2>
                         <button class="btn btn-soft btn-sm" type="button" data-action="add-goal"><svg class="ico"><use href="#i-plus"/></svg>Goal</button>
                     </div>
                     <div id="goalList" class="goal-list"></div>
                 </section>
-                <section class="card span-2">
+                <section class="card span-2" data-money-sec="recurring">
                     <div class="card-head">
                         <div>
                             <h2>🔁 Transaksi Berulang</h2>
@@ -630,7 +633,7 @@
                     </div>
                     <div id="recurringList" class="rec-list"></div>
                 </section>
-                <section class="card span-2" id="moneyVaultCard">
+                <section class="card span-2" id="moneyVaultCard" data-money-sec="vault">
                     <div class="card-head">
                         <div>
                             <h2>🏦 Kantong Bank &amp; Deposito</h2>
@@ -640,7 +643,7 @@
                     </div>
                     <div id="moneyVaultSummary"></div>
                 </section>
-                <section class="card span-2" id="moneyCryptoCard">
+                <section class="card span-2" id="moneyCryptoCard" data-money-sec="crypto">
                     <div class="card-head">
                         <div>
                             <h2>🪙 Portofolio Crypto</h2>
@@ -650,7 +653,7 @@
                     </div>
                     <div id="moneyCryptoSummary"></div>
                 </section>
-                <section class="card span-2" id="moneyEnvelopeCard">
+                <section class="card span-2" id="moneyEnvelopeCard" data-money-sec="envelope">
                     <div class="card-head">
                         <div>
                             <h2>💌 Amplop Resepsi</h2>

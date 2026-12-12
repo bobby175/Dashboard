@@ -53,8 +53,9 @@ const DEPOSIT_HEADERS = ['ID', 'Bank', 'Judul', 'RekeningSumber', 'Pokok', 'Bung
 
 const STREAK_NO_SPEND_PROP = 'STREAK_NO_SPEND_DATES';
 const ACCOUNT_PREFS_PROP = 'ACCOUNT_LAYOUT_PREFS';
+const DEFAULT_MONEY_ORDER = ['debt', 'vault', 'crypto', 'budget', 'goal', 'recurring', 'envelope'];
 
-const CATALYST_API_VERSION = 8;
+const CATALYST_API_VERSION = 9;
 
 function doGet(e) {
   return jsonResponse({ ok: true, apiVersion: CATALYST_API_VERSION, message: 'Catalyst API is running' });
@@ -1532,10 +1533,33 @@ function sanitizeAccountGroupMap(rawMap) {
   return out;
 }
 
+function sanitizeMoneyOrder(rawList) {
+  if (!Array.isArray(rawList) || rawList.length === 0) return [];
+  var valid = {};
+  for (var i = 0; i < DEFAULT_MONEY_ORDER.length; i++) valid[DEFAULT_MONEY_ORDER[i]] = true;
+  var seen = {};
+  var out = [];
+  for (var j = 0; j < rawList.length; j++) {
+    var id = String(rawList[j] || '').trim().toLowerCase();
+    if (!id || !valid[id] || seen[id]) continue;
+    seen[id] = true;
+    out.push(id);
+  }
+  if (out.length === 0) return [];
+  for (var k = 0; k < DEFAULT_MONEY_ORDER.length; k++) {
+    var defId = DEFAULT_MONEY_ORDER[k];
+    if (!seen[defId]) {
+      seen[defId] = true;
+      out.push(defId);
+    }
+  }
+  return out;
+}
+
 function readAccountPrefs() {
   var raw = String(PropertiesService.getScriptProperties().getProperty(ACCOUNT_PREFS_PROP) || '').trim();
   if (!raw) {
-    return { accountOrder: [], addedAccounts: [], customAccountGroups: {}, updatedAt: 0 };
+    return { accountOrder: [], addedAccounts: [], customAccountGroups: {}, moneyOrder: [], updatedAt: 0 };
   }
   try {
     var obj = JSON.parse(raw);
@@ -1543,10 +1567,11 @@ function readAccountPrefs() {
       accountOrder: sanitizeAccountNameList(obj.accountOrder),
       addedAccounts: sanitizeAccountNameList(obj.addedAccounts),
       customAccountGroups: sanitizeAccountGroupMap(obj.customAccountGroups),
+      moneyOrder: sanitizeMoneyOrder(obj.moneyOrder),
       updatedAt: Number(obj.updatedAt) || 0
     };
   } catch (e) {
-    return { accountOrder: [], addedAccounts: [], customAccountGroups: {}, updatedAt: 0 };
+    return { accountOrder: [], addedAccounts: [], customAccountGroups: {}, moneyOrder: [], updatedAt: 0 };
   }
 }
 
@@ -1555,7 +1580,7 @@ function safeReadAccountPrefs(warnings) {
     return readAccountPrefs();
   } catch (err) {
     if (warnings) warnings.accountPrefs = String(err);
-    return { accountOrder: [], addedAccounts: [], customAccountGroups: {}, updatedAt: 0 };
+    return { accountOrder: [], addedAccounts: [], customAccountGroups: {}, moneyOrder: [], updatedAt: 0 };
   }
 }
 
@@ -1564,6 +1589,7 @@ function saveAccountPrefs(incoming, forceOverwrite) {
   var incOrder = sanitizeAccountNameList(incoming && incoming.accountOrder);
   var incAdded = sanitizeAccountNameList(incoming && incoming.addedAccounts);
   var incGroups = sanitizeAccountGroupMap(incoming && incoming.customAccountGroups);
+  var incMoneyOrder = sanitizeMoneyOrder(incoming && incoming.moneyOrder);
   var incAt = Number(incoming && incoming.updatedAt) || Date.now();
 
   if (!forceOverwrite && current.updatedAt > 0 && incAt < current.updatedAt) {
@@ -1574,6 +1600,7 @@ function saveAccountPrefs(incoming, forceOverwrite) {
     addedAccounts: (incoming && Array.isArray(incoming.addedAccounts)) ? incAdded : current.addedAccounts,
     customAccountGroups: (incoming && incoming.customAccountGroups && typeof incoming.customAccountGroups === 'object')
       ? incGroups : current.customAccountGroups,
+    moneyOrder: incMoneyOrder.length > 0 ? incMoneyOrder : current.moneyOrder,
     updatedAt: Math.max(incAt, current.updatedAt)
   };
   PropertiesService.getScriptProperties().setProperty(ACCOUNT_PREFS_PROP, JSON.stringify(next));
@@ -1585,6 +1612,7 @@ function handleAccountPrefsSync(body) {
     accountOrder: body.accountOrder,
     addedAccounts: body.addedAccounts,
     customAccountGroups: body.customAccountGroups,
+    moneyOrder: body.moneyOrder,
     updatedAt: body.updatedAt
   };
   var saved = saveAccountPrefs(prefs, !!body.force);
