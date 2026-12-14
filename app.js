@@ -11,8 +11,8 @@
  */
 "use strict";
 
-const APP_VERSION = "3.4.7";
-const APK_FILENAME = "Catalyst-v3.4.7-release.apk";
+const APP_VERSION = "3.4.8";
+const APK_FILENAME = "Catalyst-v3.4.8-release.apk";
 const APK_SIZE_LABEL = "~38,6 MB";
 function apkDownloadUrl() {
   return (typeof window !== "undefined" && window.CATALYST_APK_URL && String(window.CATALYST_APK_URL).trim())
@@ -4742,6 +4742,8 @@ function applyReceptionModeUi() {
     if (t === "envelopes") b.classList.toggle("hidden", !on);
     else if (t === "home" || t === "stats" || t === "money") b.classList.toggle("hidden", on);
   });
+  const modePill = document.getElementById("settingsModePill");
+  if (modePill) modePill.dataset.active = on ? "reception" : "finance";
   document.querySelectorAll("[data-mode-pill]").forEach((b) => {
     const active = (b.dataset.modePill === "reception") === on;
     b.classList.toggle("active", active);
