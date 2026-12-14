@@ -843,6 +843,10 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--p
         inset 0 1.5px 0 rgba(255, 255, 255, 0.95),
         inset 0 -1px 0 rgba(200, 39, 117, 0.08);
 }
+body[data-reception="1"] .bottom-nav {
+    grid-template-columns: 1fr 72px 1fr;
+    padding: 0 16px;
+}
 [data-theme="dark"] .bottom-nav {
     border: 1px solid rgba(255, 255, 255, 0.22);
     background: linear-gradient(180deg, rgba(56, 40, 80, 0.64) 0%, rgba(26, 18, 40, 0.56) 100%);
@@ -1404,6 +1408,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--p
     border-radius: 999px; background: rgba(0, 0, 0, 0.22); margin: 10px 0 12px;
 }
 .env-tab-btn {
+    display: flex; align-items: center; justify-content: center; gap: 4px; text-align: center;
     padding: 6px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 700;
     color: rgba(255, 255, 255, 0.85); transition: background 0.14s ease;
 }
