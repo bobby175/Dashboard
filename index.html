@@ -249,7 +249,31 @@
                         </label>
                     </details>
 
-                    <button class="btn btn-primary btn-block setup-primary-btn" id="regConnectBtn" type="button">Hubungkan &amp; Mulai</button>
+                    <button class="btn btn-primary btn-block setup-primary-btn" id="regConnectBtn" type="button">Hubungkan &amp; Lanjut</button>
+                </div>
+
+                <!-- Langkah 3: Atur Saldo Awal (Opsional, untuk Mode Lokal maupun Cloud Sheet baru) -->
+                <div id="regStepBalance" class="hidden">
+                    <div class="setup-reg-bar">
+                        <button type="button" class="link-btn-plain" id="regBalBackBtn">← Kembali</button>
+                        <b>Atur Saldo Awal 💰</b>
+                    </div>
+                    <p class="setup-bal-note" id="regBalNote">
+                        Isi saldo yang ada di dompet/bank saat ini agar total saldo langsung akurat. Opsional &amp; tidak menambah pemasukan bulan ini.
+                    </p>
+                    <div class="setup-step-head">Pilih Dompet / Bank</div>
+                    <div class="setup-bal-chips" id="regBalChips"></div>
+                    <div class="setup-bal-custom-row">
+                        <input type="text" id="regBalCustomInput" placeholder="Dompet/Bank lain (mis. Jenius)" autocomplete="off" />
+                        <button type="button" class="btn btn-soft btn-sm" id="regBalCustomAddBtn">+ Tambah</button>
+                    </div>
+                    <div class="setup-bal-rows" id="regBalRows"></div>
+                    <div class="setup-bal-total-bar">
+                        <span>Total Saldo Awal</span>
+                        <b id="regBalTotal">Rp 0</b>
+                    </div>
+                    <button class="btn btn-primary btn-block setup-primary-btn" id="regBalSaveBtn" type="button">Simpan Saldo &amp; Mulai</button>
+                    <button class="btn btn-ghost btn-block setup-bal-skip-btn" id="regBalSkipBtn" type="button">Lewati, mulai dari Rp 0</button>
                 </div>
             </div>
 

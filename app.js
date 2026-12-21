@@ -11,8 +11,8 @@
  */
 "use strict";
 
-const APP_VERSION = "3.4.9";
-const APK_FILENAME = "Catalyst-v3.4.9-release.apk";
+const APP_VERSION = "3.5.0";
+const APK_FILENAME = "Catalyst-v3.5.0-release.apk";
 const APK_SIZE_LABEL = "~38,6 MB";
 function apkDownloadUrl() {
   return (typeof window !== "undefined" && window.CATALYST_APK_URL && String(window.CATALYST_APK_URL).trim())
@@ -149,6 +149,7 @@ const CATEGORY_STYLES = {
   Bonus: { emoji: "🎁", c: "#CA8A04", bg: "#FEF9C3" },
   Lainnya: { emoji: "✨", c: "#A04FD6", bg: "#F3E8FF" },
   Transfer: { emoji: "🔁", c: "#8E5BD8", bg: "#EFE4FF" },
+  "Saldo Awal": { emoji: "🏦", c: "#059669", bg: "#D1FAE5" },
   Hutang: { emoji: "🤝", c: "#E11D48", bg: "#FFE4E6" },
   Piutang: { emoji: "🤝", c: "#047857", bg: "#D1FAE5" },
 };
@@ -175,6 +176,8 @@ const state = {
   localMode: false,
   regMode: "local",
   regStep: "choose",
+  regPendingCloud: null,
+  regInitialRows: [{ wallet: "Tunai", amountRaw: "" }],
   telegram: null, // { token, chatId } dari file config (opsional)
   transactions: [],
   budgets: [],
@@ -349,6 +352,8 @@ function sameText(a, b) { return String(a || "").trim().toLowerCase() === String
 function extractTags(text) { return [...new Set((String(text || "").match(/#[\p{L}\p{N}_-]+/gu) || []).map((t) => t.slice(1)))]; }
 
 function isTransfer(t) { return (t.kategori || "").toLowerCase() === "transfer"; }
+function isInitialBalance(t) { return (t.kategori || "").toLowerCase() === "saldo awal"; }
+function isFlowExcluded(t) { return isTransfer(t) || isInitialBalance(t); }
 function isIncome(t) { return (t.tipe || "").toLowerCase() === "pemasukan"; }
 function isExpense(t) { return (t.tipe || "").toLowerCase() === "pengeluaran"; }
 
@@ -1205,7 +1210,7 @@ function sortTxDesc(rows) {
   return rows.slice().sort((a, b) => (b.tanggal + (b.jam || "")).localeCompare(a.tanggal + (a.jam || "")));
 }
 function monthTotals(ym) {
-  const rows = monthTx(ym).filter((t) => !isTransfer(t));
+  const rows = monthTx(ym).filter((t) => !isFlowExcluded(t));
   const income = rows.filter(isIncome).reduce((a, t) => a + t.jumlah, 0);
   const expense = rows.filter(isExpense).reduce((a, t) => a + t.jumlah, 0);
   return { income, expense, net: income - expense, count: monthTx(ym).length };
@@ -2188,7 +2193,7 @@ function renderHistory() {
   const rows = sortTxRows(applyFilters(rowsMonth, state.hist), sort);
   const activeWallet = state.hist.akun || "";
   const summarySource = activeWallet ? rows : rowsMonth;
-  const nonTransfer = summarySource.filter((t) => !isTransfer(t));
+  const nonTransfer = summarySource.filter((t) => !isFlowExcluded(t));
   const income = nonTransfer.filter(isIncome).reduce((s, t) => s + t.jumlah, 0);
   const expense = nonTransfer.filter(isExpense).reduce((s, t) => s + t.jumlah, 0);
   const net = income - expense;
@@ -2300,14 +2305,14 @@ function buildCashflowPoints() {
     const pts = [];
     for (let off = -5; off <= 0; off++) {
       const m = addMonths(ym, off);
-      const mt = monthTx(m).filter((t) => !isTransfer(t));
+      const mt = monthTx(m).filter((t) => !isFlowExcluded(t));
       pts.push({ label: MONTHS[Number(m.slice(5)) - 1].slice(0, 3), income: sum(mt, isIncome), expense: sum(mt, isExpense) });
     }
     return pts;
   }
   const [y, m] = ym.split("-").map(Number);
   const days = daysInMonth(y, m);
-  const rows = monthTx(ym).filter((t) => !isTransfer(t));
+  const rows = monthTx(ym).filter((t) => !isFlowExcluded(t));
   const daily = [];
   for (let d = 1; d <= days; d++) {
     const iso = isoOf(y, m, d);
@@ -2329,7 +2334,7 @@ function buildCashflowPoints() {
 
 function categoryTotals(ym, wantIncome = false) {
   const by = {};
-  monthTx(ym).filter((t) => !isTransfer(t) && (wantIncome ? isIncome(t) : isExpense(t))).forEach((t) => {
+  monthTx(ym).filter((t) => !isFlowExcluded(t) && (wantIncome ? isIncome(t) : isExpense(t))).forEach((t) => {
     const k = categoryKey(t.kategori);
     by[k] = (by[k] || 0) + t.jumlah;
   });
@@ -2454,7 +2459,7 @@ function renderStatsHero(prefs) {
 function renderStatsInsights() {
   const el = document.getElementById("statsInsights");
   if (!el) return;
-  const rows = monthTx(state.month).filter((t) => !isTransfer(t));
+  const rows = monthTx(state.month).filter((t) => !isFlowExcluded(t));
   if (rows.length === 0) {
     el.innerHTML = emptyState("💡", `Belum ada transaksi di ${monthLabel(state.month)} untuk dianalisis.`);
     return;
@@ -8134,9 +8139,14 @@ async function bootstrapAndVerifyScript(cleanUrl, cleanSecret) {
   if (cleanSecret.length < 8) {
     throw new Error("Secret baru minimal 8 karakter.");
   }
+  const countExisting = (dash) => {
+    const txN = Array.isArray(dash && dash.transactions) ? dash.transactions.length : 0;
+    const debtN = Array.isArray(dash && dash.debts) ? dash.debts.length : 0;
+    return txN + debtN;
+  };
   try {
-    await callApiAt({ url: cleanUrl, secret: cleanSecret }, "dashboardData");
-    return;
+    const dash = await callApiAt({ url: cleanUrl, secret: cleanSecret }, "dashboardData");
+    return { existingCount: countExisting(dash) };
   } catch (err) {
     const msg = String((err && err.message) || "");
     if (!msg.toLowerCase().includes("secret salah")) throw err;
@@ -8150,7 +8160,8 @@ async function bootstrapAndVerifyScript(cleanUrl, cleanSecret) {
     }
     throw bootErr;
   }
-  await callApiAt({ url: cleanUrl, secret: cleanSecret }, "dashboardData");
+  const dashAfter = await callApiAt({ url: cleanUrl, secret: cleanSecret }, "dashboardData");
+  return { existingCount: countExisting(dashAfter) };
 }
 
 function connect(url, secret, telegram = null, envCfg = undefined, receptionMode = undefined, geminiKey = undefined) {
@@ -8227,10 +8238,14 @@ function showSetup() {
   document.getElementById("app").classList.add("hidden");
   document.getElementById("setup").classList.remove("hidden");
   state.regStep = "choose";
+  state.regPendingCloud = null;
+  state.regInitialRows = [{ wallet: "Tunai", amountRaw: "" }];
   const stepChoose = document.getElementById("regStepChoose");
   const stepCloud = document.getElementById("regStepCloud");
+  const stepBal = document.getElementById("regStepBalance");
   if (stepChoose) stepChoose.classList.remove("hidden");
   if (stepCloud) stepCloud.classList.add("hidden");
+  if (stepBal) stepBal.classList.add("hidden");
   const regSec = document.getElementById("regSecret");
   if (regSec && !regSec.value.trim()) regSec.value = generateSimpleSecret();
 }
@@ -8397,21 +8412,99 @@ function bindEvents() {
     connect(cfg.url, cfg.secret, cfg.telegram, cfg.envCfg, rec, cfg.geminiKey);
   });
 
-  // Tab 3: Daftar (Mode Database Lokal vs Setup Cloud Google Sheet — sama seperti Android)
+  // Tab 3: Daftar (Mode Database Lokal vs Setup Cloud Google Sheet + Atur Saldo Awal)
+  const INITIAL_QUICK_WALLETS = [
+    "Tunai", "DANA", "GoPay", "OVO", "ShopeePay",
+    "BCA", "Mandiri", "BRI", "BNI",
+    "Krom Bank", "Bank Jago", "SeaBank",
+  ];
+  function parseInitialDigits(raw) {
+    const d = String(raw || "").replace(/\D+/g, "");
+    return d ? (Number(d) || 0) : 0;
+  }
+  function formatInitialDigits(raw) {
+    const d = String(raw || "").replace(/\D+/g, "").replace(/^0+(?=\d)/, "");
+    if (!d) return "";
+    return d.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  }
+  function renderInitialBalanceUi() {
+    const chipsEl = document.getElementById("regBalChips");
+    const rowsEl = document.getElementById("regBalRows");
+    const totalEl = document.getElementById("regBalTotal");
+    const saveBtn = document.getElementById("regBalSaveBtn");
+    const noteEl = document.getElementById("regBalNote");
+    if (!chipsEl || !rowsEl) return;
+
+    if (noteEl) {
+      noteEl.textContent = state.regPendingCloud
+        ? "Google Sheet berhasil terhubung ✓ Isi saldo dompet/bank yang kamu punya saat ini agar total saldo langsung akurat (tidak menambah pemasukan bulan ini)."
+        : "Isi saldo dompet/bank yang kamu punya saat ini agar total saldo langsung akurat. Opsional & tidak menambah pemasukan bulan ini.";
+    }
+    const selectedSet = new Set((state.regInitialRows || []).map((r) => r.wallet.toLowerCase()));
+    chipsEl.innerHTML = INITIAL_QUICK_WALLETS.map((w) => {
+      const active = selectedSet.has(w.toLowerCase());
+      return `<button type="button" class="setup-bal-chip ${active ? "active" : ""}" data-bal-chip="${esc(w)}">${active ? "✓" : "+"} ${esc(w)}</button>`;
+    }).join("");
+    chipsEl.querySelectorAll("[data-bal-chip]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const w = btn.dataset.balChip;
+        const idx = state.regInitialRows.findIndex((r) => sameText(r.wallet, w));
+        if (idx >= 0) state.regInitialRows.splice(idx, 1);
+        else state.regInitialRows.push({ wallet: w, amountRaw: "" });
+        renderInitialBalanceUi();
+      });
+    });
+
+    rowsEl.innerHTML = (state.regInitialRows || []).map((row, idx) => `
+      <div class="setup-bal-row">
+        <div class="setup-bal-row-top">
+          <b>${esc(row.wallet)}</b>
+          <button type="button" class="setup-bal-del" data-bal-del="${idx}" aria-label="Hapus ${esc(row.wallet)}">✕</button>
+        </div>
+        <div class="setup-bal-input-wrap">
+          <span>Rp</span>
+          <input type="text" inputmode="numeric" data-bal-amt="${idx}" value="${esc(row.amountRaw)}" placeholder="0" autocomplete="off" />
+        </div>
+      </div>`).join("");
+
+    const updateTotal = () => {
+      const sum = (state.regInitialRows || []).reduce((a, r) => a + parseInitialDigits(r.amountRaw), 0);
+      if (totalEl) totalEl.textContent = fmtRp(sum);
+      if (saveBtn) saveBtn.textContent = sum > 0 ? "Simpan Saldo & Mulai" : "Mulai Sekarang";
+    };
+    rowsEl.querySelectorAll("[data-bal-del]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.regInitialRows.splice(Number(btn.dataset.balDel), 1);
+        renderInitialBalanceUi();
+      });
+    });
+    rowsEl.querySelectorAll("[data-bal-amt]").forEach((inp) => {
+      inp.addEventListener("input", () => {
+        const idx = Number(inp.dataset.balAmt);
+        const formatted = formatInitialDigits(inp.value);
+        inp.value = formatted;
+        if (state.regInitialRows[idx]) state.regInitialRows[idx].amountRaw = formatted;
+        updateTotal();
+      });
+    });
+    updateTotal();
+  }
+
   function syncRegisterUi() {
     const stepChoose = document.getElementById("regStepChoose");
     const stepCloud = document.getElementById("regStepCloud");
+    const stepBal = document.getElementById("regStepBalance");
     const startBtn = document.getElementById("regStartBtn");
     document.querySelectorAll("[data-reg-mode]").forEach((c) => {
       c.classList.toggle("selected", c.dataset.regMode === state.regMode);
     });
     if (startBtn) {
-      startBtn.textContent = state.regMode === "local" ? "Mulai Sekarang" : "Setup Google Sheet →";
+      startBtn.textContent = state.regMode === "local" ? "Lanjut Atur Saldo Awal →" : "Setup Google Sheet →";
     }
-    if (stepChoose && stepCloud) {
-      stepChoose.classList.toggle("hidden", state.regStep === "cloud");
-      stepCloud.classList.toggle("hidden", state.regStep !== "cloud");
-    }
+    if (stepChoose) stepChoose.classList.toggle("hidden", state.regStep !== "choose");
+    if (stepCloud) stepCloud.classList.toggle("hidden", state.regStep !== "cloud");
+    if (stepBal) stepBal.classList.toggle("hidden", state.regStep !== "balance");
+    if (state.regStep === "balance") renderInitialBalanceUi();
   }
   document.querySelectorAll("[data-reg-mode]").forEach((card) => {
     card.addEventListener("click", () => {
@@ -8425,7 +8518,9 @@ function bindEvents() {
     regStartBtn.addEventListener("click", () => {
       setupMsg("", false);
       if (state.regMode === "local") {
-        startLocalMode();
+        state.regPendingCloud = null;
+        state.regStep = "balance";
+        syncRegisterUi();
       } else {
         state.regStep = "cloud";
         syncRegisterUi();
@@ -8440,6 +8535,97 @@ function bindEvents() {
       syncRegisterUi();
     });
   }
+  const regBalBackBtn = document.getElementById("regBalBackBtn");
+  if (regBalBackBtn) {
+    regBalBackBtn.addEventListener("click", () => {
+      state.regStep = state.regPendingCloud ? "cloud" : "choose";
+      setupMsg("", false);
+      syncRegisterUi();
+    });
+  }
+  const regBalCustomAddBtn = document.getElementById("regBalCustomAddBtn");
+  const regBalCustomInput = document.getElementById("regBalCustomInput");
+  if (regBalCustomAddBtn && regBalCustomInput) {
+    const addCustomBalWallet = () => {
+      const clean = String(regBalCustomInput.value || "").trim();
+      if (!clean) return;
+      const st = accountStyle(clean);
+      const canon = st && st.logoKey !== "custom" && !/^tabungan\b/i.test(clean) ? st.name : clean;
+      if (!state.regInitialRows.some((r) => sameText(r.wallet, canon))) {
+        state.regInitialRows.push({ wallet: canon, amountRaw: "" });
+      }
+      regBalCustomInput.value = "";
+      renderInitialBalanceUi();
+    };
+    regBalCustomAddBtn.addEventListener("click", addCustomBalWallet);
+    regBalCustomInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); addCustomBalWallet(); }
+    });
+  }
+  async function completeRegistrationWithBalances(skipAll) {
+    const saveBtn = document.getElementById("regBalSaveBtn");
+    const skipBtn = document.getElementById("regBalSkipBtn");
+    const entries = skipAll
+      ? []
+      : (state.regInitialRows || [])
+          .map((r) => ({ wallet: String(r.wallet || "").trim(), amount: parseInitialDigits(r.amountRaw) }))
+          .filter((r) => r.wallet);
+    const today = todayIso();
+    const nowDt = new Date();
+    const jam = `${pad2(nowDt.getHours())}:${pad2(nowDt.getMinutes())}`;
+    const initialTxs = entries
+      .filter((e) => e.amount > 0)
+      .map((e) => ({
+        id: uuid(),
+        tanggal: today,
+        jam,
+        tipe: "Pemasukan",
+        kategori: "Saldo Awal",
+        merchant: `Saldo Awal ${e.wallet}`,
+        deskripsi: "Penyesuaian saldo awal saat pendaftaran",
+        jumlah: e.amount,
+        sumber: "saldo-awal",
+        akun: e.wallet,
+      }));
+
+    if (saveBtn) saveBtn.disabled = true;
+    if (skipBtn) skipBtn.disabled = true;
+    try {
+      const cloud = state.regPendingCloud;
+      if (cloud) {
+        if (initialTxs.length > 0) setupMsg("Menyimpan saldo awal ke Google Sheet...", false);
+        entries.forEach((e) => addAddedAccount(e.wallet));
+        for (const tx of initialTxs) {
+          await callApiAt({ url: cloud.url, secret: cloud.secret }, "save", { transaction: tx, notify: false });
+        }
+        setupMsg("", false);
+        state.regPendingCloud = null;
+        connect(cloud.url, cloud.secret, null, undefined, false, cloud.geminiKey || undefined);
+        if (entries.length > 0) pushAccountPrefsToCloud(true);
+        if (initialTxs.length > 0) toast(`Saldo awal disimpan (${initialTxs.length} dompet) ✓`);
+      } else {
+        const cache = loadCache();
+        if (cache) applyData(cache);
+        entries.forEach((e) => addAddedAccount(e.wallet));
+        initialTxs.forEach((tx) => state.transactions.unshift(tx));
+        startLocalMode({
+          keepCurrentData: true,
+          message: initialTxs.length > 0
+            ? `Mode Lokal aktif · Saldo awal ${initialTxs.length} dompet disimpan ✓`
+            : "Mode Database Lokal aktif 📱",
+        });
+      }
+    } catch (err) {
+      setupMsg((err && err.message) || "Gagal menyimpan saldo awal.", true);
+    } finally {
+      if (saveBtn) saveBtn.disabled = false;
+      if (skipBtn) skipBtn.disabled = false;
+    }
+  }
+  const regBalSaveBtn = document.getElementById("regBalSaveBtn");
+  if (regBalSaveBtn) regBalSaveBtn.addEventListener("click", () => completeRegistrationWithBalances(false));
+  const regBalSkipBtn = document.getElementById("regBalSkipBtn");
+  if (regBalSkipBtn) regBalSkipBtn.addEventListener("click", () => completeRegistrationWithBalances(true));
   syncRegisterUi();
   const manualBtn = document.getElementById("manualBtn");
   manualBtn.addEventListener("click", async () => {
@@ -8505,9 +8691,15 @@ function bindEvents() {
       const origTxt = regConnectBtn.textContent;
       regConnectBtn.textContent = "Menghubungkan...";
       try {
-        await bootstrapAndVerifyScript(url, secret);
+        const probe = await bootstrapAndVerifyScript(url, secret);
         setupMsg("", false);
-        connect(url, secret, null, undefined, false, geminiKey || undefined);
+        if (probe && probe.existingCount > 0) {
+          connect(url, secret, null, undefined, false, geminiKey || undefined);
+        } else {
+          state.regPendingCloud = { url, secret, geminiKey };
+          state.regStep = "balance";
+          syncRegisterUi();
+        }
       } catch (err) {
         setupMsg((err && err.message) || "Gagal menghubungkan Google Sheet.", true);
       } finally {

@@ -1,7 +1,7 @@
 {
-  "versionCode": 11,
-  "versionName": "3.4.9",
-  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.4.9-release.apk",
-  "releaseNotes": "Fix filter notifikasi MacroDroid: blokir promo/kenaikan limit & pengingat tagihan cicilan GoPay, perbaiki nama merchant Bank Jago (bukan 1500 746), dan cegah dobel catat bayar tagihan lintas aplikasi (mis. Krom Bank + Kredivo).",
+  "versionCode": 12,
+  "versionName": "3.5.0",
+  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.5.0-release.apk",
+  "releaseNotes": "Fitur baru: Atur Saldo Awal per dompet/bank saat pertama kali mendaftar (Mode Lokal & Cloud Google Sheet), langsung akurat tanpa menggelembungkan pemasukan bulanan.",
   "publishedAt": "2026-12-21"
 }
