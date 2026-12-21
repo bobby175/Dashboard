@@ -11,8 +11,8 @@
  */
 "use strict";
 
-const APP_VERSION = "3.5.2";
-const APK_FILENAME = "Catalyst-v3.5.2-release.apk";
+const APP_VERSION = "3.6.0";
+const APK_FILENAME = "Catalyst-v3.6.0-release.apk";
 const APK_SIZE_LABEL = "~38,7 MB";
 function apkDownloadUrl() {
   return (typeof window !== "undefined" && window.CATALYST_APK_URL && String(window.CATALYST_APK_URL).trim())
@@ -329,13 +329,52 @@ function fmtCryptoTickerPrice(n) {
   return "Rp " + v.toFixed(5).replace(".", ",");
 }
 function fmtRp(n) { return state.hide ? "Rp ••••••" : fmtRpRaw(n); }
-function formatMonthlyAssetGrowth(net) {
-  if (state.hide) return { text: "••••", cls: "" };
+function fmtCompactSignedPct(pct) {
+  const clamped = clamp(pct, -999, 999);
+  const sign = clamped > 0 ? "+" : clamped < 0 ? "-" : "";
+  const mag = Math.abs(clamped);
+  let num;
+  if (mag >= 10) {
+    num = String(Math.round(mag));
+  } else {
+    const r1 = Math.round(mag * 10) / 10;
+    num = r1 % 1 === 0 ? String(Math.round(r1)) : r1.toFixed(1).replace(".", ",");
+  }
+  return `${sign}${num}%`;
+}
+function formatMonthlyAssetGrowth(net, currentBalance = NaN) {
+  if (state.hide) return { text: "••••", cls: "", dir: "↗" };
   const v = Number(net);
   const rounded = Number.isFinite(v) ? Math.round(v) : 0;
-  if (rounded > 0) return { text: `▲ +${fmtRpRaw(rounded)}`, cls: "pos" };
-  if (rounded < 0) return { text: `▼ -${fmtRpRaw(Math.abs(rounded))}`, cls: "neg" };
-  return { text: fmtRpRaw(0), cls: "" };
+  let pctSuffix = "";
+  const bal = Number(currentBalance);
+  if (rounded !== 0 && Number.isFinite(bal)) {
+    const startAsset = bal - v;
+    const base = startAsset > 0 ? startAsset : (bal > 0 ? bal : 0);
+    if (base > 0) {
+      const pct = (v / base) * 100;
+      if (Number.isFinite(pct) && Math.abs(pct) >= 0.05) {
+        pctSuffix = ` (${fmtCompactSignedPct(pct)})`;
+      }
+    }
+  }
+  if (rounded > 0) return { text: `▲ +${fmtRpRaw(rounded)}${pctSuffix}`, cls: "pos", dir: "↗" };
+  if (rounded < 0) return { text: `▼ -${fmtRpRaw(Math.abs(rounded))}${pctSuffix}`, cls: "neg", dir: "↘" };
+  return { text: fmtRpRaw(0), cls: "", dir: "↗" };
+}
+function formatMomDelta(current, previous) {
+  if (state.hide) return { text: "••••", cls: "" };
+  const cur = Number(current);
+  const prev = Number(previous);
+  if (!Number.isFinite(cur) || !Number.isFinite(prev) || prev <= 0) {
+    return { text: "Bulan ini", cls: "" };
+  }
+  const pct = ((cur - prev) / prev) * 100;
+  if (!Number.isFinite(pct)) return { text: "Bulan ini", cls: "" };
+  const rounded = Math.round(clamp(pct, -999, 999));
+  if (rounded > 0) return { text: `+${rounded}% dari bln lalu`, cls: "pos" };
+  if (rounded < 0) return { text: `${rounded}% dari bln lalu`, cls: "neg" };
+  return { text: "Sama dgn bln lalu", cls: "" };
 }
 function shortRp(n) {
   const a = Math.abs(n);
@@ -1775,19 +1814,44 @@ function toggleNoSpendToday() {
 function renderHome() {
   const ym = currentYM();
   const totals = monthTotals(ym);
+  const prevTotals = monthTotals(addMonths(ym, -1));
+  const curBal = totalBalance();
   document.getElementById("greeting").textContent = greeting();
   const localBadge = document.getElementById("heroLocalBadge");
   if (localBadge) localBadge.classList.toggle("hidden", !isLocalMode());
   document.getElementById("todayLabel").textContent = longDateLabel(todayIso());
-  document.getElementById("kpiBalance").textContent = fmtRp(totalBalance());
+  const balEl = document.getElementById("kpiBalance");
+  if (balEl) {
+    if (state.hide) {
+      balEl.textContent = "Rp ••••••";
+    } else {
+      const neg = curBal < 0 ? "-" : "";
+      const digits = neg + Math.abs(Math.round(curBal)).toLocaleString("id-ID");
+      balEl.innerHTML = `<span class="rp-prefix">Rp</span>${esc(digits)}`;
+    }
+  }
   document.getElementById("kpiIncome").textContent = fmtRp(totals.income);
   document.getElementById("kpiExpense").textContent = fmtRp(totals.expense);
+  const incMomEl = document.getElementById("kpiIncomeMom");
+  if (incMomEl) {
+    const m = formatMomDelta(totals.income, prevTotals.income);
+    incMomEl.textContent = m.text;
+    incMomEl.className = `pill-mom${m.cls ? " " + m.cls : ""}`;
+  }
+  const expMomEl = document.getElementById("kpiExpenseMom");
+  if (expMomEl) {
+    const m = formatMomDelta(totals.expense, prevTotals.expense);
+    expMomEl.textContent = m.text;
+    expMomEl.className = `pill-mom${m.cls ? " " + m.cls : ""}`;
+  }
   const growthEl = document.getElementById("kpiGrowth");
+  const growthLblEl = document.getElementById("kpiGrowthLabel");
   if (growthEl) {
-    const g = formatMonthlyAssetGrowth(totals.net);
+    const g = formatMonthlyAssetGrowth(totals.net, curBal);
     growthEl.textContent = g.text;
     growthEl.classList.toggle("pos", g.cls === "pos");
     growthEl.classList.toggle("neg", g.cls === "neg");
+    if (growthLblEl) growthLblEl.textContent = `Pertumbuhan bulan ini ${g.dir}`;
   }
   renderHeroStreak();
   for (const id of ["hideBtn", "sideHideBtn"]) {
@@ -1804,8 +1868,9 @@ function renderHome() {
   renderHomeSide();
 
   const monthRows = monthTx(ym);
-  const accountNames = sortAccounts([...new Set(monthRows.map((t) => t.akun))]);
+  const accountNames = sortAccounts([...new Set(monthRows.map((t) => parentBankOf(t.akun)))]);
   renderTxFilterMenu("home", state.home, accountNames);
+  renderHomeQuickChips(accountNames);
   const rows = sortTxRows(applyFilters(monthRows, state.home), state.home.sort);
   const list = document.getElementById("homeList");
   if (rows.length === 0) {
@@ -1826,6 +1891,39 @@ function renderHome() {
   list.innerHTML = shown.map(txRow).join("") + (rows.length > shown.length
     ? `<button class="btn btn-ghost btn-block more-btn" type="button" data-action="home-see-all-history">Lihat semua (${rows.length} transaksi)</button>`
     : "");
+}
+
+function renderHomeQuickChips(accountNames) {
+  const el = document.getElementById("homeQuickChips");
+  if (!el) return;
+  const f = state.home;
+  const allActive = !f.tipe && !f.akun;
+  const chips = [
+    `<button type="button" class="chip ${allActive ? "active" : ""}" data-home-qchip="all">Semua</button>`,
+    `<button type="button" class="chip ${sameText(f.tipe, "Pengeluaran") ? "active" : ""}" data-home-qchip="tipe:Pengeluaran">Pengeluaran</button>`,
+    `<button type="button" class="chip ${sameText(f.tipe, "Pemasukan") ? "active" : ""}" data-home-qchip="tipe:Pemasukan">Pemasukan</button>`,
+    ...accountNames.slice(0, 6).map((acc) => {
+      const act = sameText(f.akun, acc);
+      return `<button type="button" class="chip ${act ? "active" : ""}" data-home-qchip="akun:${esc(acc)}">${esc(acc)}</button>`;
+    }),
+  ];
+  el.innerHTML = chips.join("");
+  el.querySelectorAll("[data-home-qchip]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const val = btn.dataset.homeQchip || "";
+      if (val === "all") {
+        state.home.tipe = "";
+        state.home.akun = "";
+      } else if (val.startsWith("tipe:")) {
+        const t = val.slice(5);
+        state.home.tipe = sameText(state.home.tipe, t) ? "" : t;
+      } else if (val.startsWith("akun:")) {
+        const a = val.slice(5);
+        state.home.akun = sameText(state.home.akun, a) ? "" : a;
+      }
+      renderHome();
+    });
+  });
 }
 
 function miniProgress(emoji, name, pct, color, sub) {
@@ -1914,12 +2012,13 @@ function renderAccounts() {
 
   el.innerHTML = shown.map((name) => {
     const val = Number(map[name]) || 0;
-    const ratio = val > 0 && totalPos > 0 ? clamp((val / totalPos) * 100, 3, 100) : 0;
+    const ratio = val > 0 && totalPos > 0 ? clamp((val / totalPos) * 100, 5, 100) : 0;
     const vBadge = vaultBadgeText(vaultMap[name.toLowerCase()]);
+    const featured = !!vBadge;
     return `
-      <button class="acct" style="${acctVars(name)}" type="button" data-open-wallet="${esc(name)}">
+      <button class="acct${featured ? " acct-featured" : ""}" style="${acctVars(name)}" type="button" data-open-wallet="${esc(name)}">
         <div class="acct-main">
-          ${accountLogoHtml(name, 36)}
+          ${accountLogoHtml(name, 34)}
           <div class="acct-info">
             <div class="acct-name">${esc(name)}</div>
             <div class="acct-val ${val < 0 ? "neg" : ""}">${esc(fmtRp(val))}</div>
@@ -3988,7 +4087,7 @@ function renderHeroTicker() {
       const pctEl = node.querySelector(".ticker-pct");
       if (priceEl) priceEl.textContent = fmtCryptoTickerPrice(it.priceIdr);
       if (pctEl) {
-        pctEl.textContent = `${up ? "+" : ""}${it.pct.toFixed(1)}%`;
+        pctEl.textContent = `${up ? "▲ +" : "▼ "}${it.pct.toFixed(2).replace(".", ",")}%`;
         pctEl.className = `ticker-pct ${up ? "up" : "down"}`;
       }
     });
@@ -3998,8 +4097,8 @@ function renderHeroTicker() {
 
   const groupHtml = groupItems.map((it) => {
     const up = it.pct >= 0;
-    const pctStr = `${up ? "+" : ""}${it.pct.toFixed(1)}%`;
-    return `<span class="ticker-item" data-coin="${esc(it.coinId)}"><span class="ticker-dot" style="background:${esc(it.accent)}" aria-hidden="true"></span><span class="ticker-sym">${esc(it.symbol)}</span><span class="ticker-price">${esc(fmtCryptoTickerPrice(it.priceIdr))}</span><span class="ticker-pct ${up ? "up" : "down"}">${esc(pctStr)}</span></span><span class="ticker-sep" aria-hidden="true">•</span>`;
+    const pctStr = `${up ? "▲ +" : "▼ "}${it.pct.toFixed(2).replace(".", ",")}%`;
+    return `<span class="ticker-item" data-coin="${esc(it.coinId)}"><span class="ticker-dot" style="background:${esc(it.accent)}" aria-hidden="true"></span><span class="ticker-sym">${esc(it.symbol)}</span><span class="ticker-price">${esc(fmtCryptoTickerPrice(it.priceIdr))}</span><span class="ticker-pct ${up ? "up" : "down"}">${esc(pctStr)}</span></span>`;
   }).join("");
 
   // Kecepatan konstan ~3.3 detik per item sehingga mulus dan mudah dibaca di HP maupun PC

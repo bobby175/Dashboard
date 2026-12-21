@@ -76,6 +76,7 @@
         <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/></symbol>
         <symbol id="i-close" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
         <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 3v18M7 3 3 7M7 3l4 4M17 21V3M17 21l-4-4M17 21l4-4"/></symbol>
+        <symbol id="i-tune" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2.2" fill="currentColor"/><circle cx="15" cy="12" r="2.2" fill="currentColor"/><circle cx="10" cy="18" r="2.2" fill="currentColor"/></symbol>
         <symbol id="i-up" viewBox="0 0 24 24"><path d="M23 6l-9.5 9.5-5-5L1 18"/><path d="M17 6h6v6"/></symbol>
         <symbol id="i-down" viewBox="0 0 24 24"><path d="M23 18l-9.5-9.5-5 5L1 6"/><path d="M17 18h6v-6"/></symbol>
         <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7.5"/><path d="M21 21l-4.35-4.35"/></symbol>
@@ -371,19 +372,27 @@
                 </div>
                 <div class="hero-label">Total Aset</div>
                 <div class="hero-balance" id="kpiBalance">—</div>
+                <div class="hero-growth" id="heroGrowth">
+                    <span class="hero-growth-pill" id="kpiGrowth">—</span>
+                    <span class="hero-growth-label" id="kpiGrowthLabel">Pertumbuhan bulan ini ↗</span>
+                </div>
                 <div class="hero-pills">
                     <div class="pill">
-                        <span class="pill-ico"><svg class="ico"><use href="#i-up"/></svg></span>
-                        <div><div class="pill-label">Pemasukan</div><div class="pill-val" id="kpiIncome">—</div></div>
+                        <span class="pill-ico in"><svg class="ico"><use href="#i-up"/></svg></span>
+                        <div>
+                            <div class="pill-label">Pemasukan</div>
+                            <div class="pill-val" id="kpiIncome">—</div>
+                            <div class="pill-mom" id="kpiIncomeMom">Bulan ini</div>
+                        </div>
                     </div>
                     <div class="pill">
-                        <span class="pill-ico"><svg class="ico"><use href="#i-down"/></svg></span>
-                        <div><div class="pill-label">Pengeluaran</div><div class="pill-val" id="kpiExpense">—</div></div>
+                        <span class="pill-ico out"><svg class="ico"><use href="#i-down"/></svg></span>
+                        <div>
+                            <div class="pill-label">Pengeluaran</div>
+                            <div class="pill-val" id="kpiExpense">—</div>
+                            <div class="pill-mom" id="kpiExpenseMom">Bulan ini</div>
+                        </div>
                     </div>
-                </div>
-                <div class="hero-growth" id="heroGrowth">
-                    <span class="hero-growth-label" id="kpiGrowthLabel">Pertumbuhan bulan ini</span>
-                    <span class="hero-growth-val" id="kpiGrowth">—</span>
                 </div>
                 <div class="hero-ticker hidden" id="heroTicker" data-goto="crypto" role="button" tabindex="0" aria-label="Buka Portofolio Crypto"></div>
                 <div class="hero-status" id="status" aria-live="polite"></div>
@@ -405,7 +414,7 @@
 
                 <section class="block home-accounts">
                     <div class="block-head">
-                        <h2>💳 Dompet &amp; Akun</h2>
+                        <h2>Dompet &amp; Akun</h2>
                         <div class="block-head-actions">
                             <button class="btn-add-acct-pill" id="addAccountBtn" type="button" data-action="add-account">+ Tambah</button>
                             <button class="link-btn-plain" id="openWalletsBtn" type="button">Semua ›</button>
@@ -416,22 +425,23 @@
 
                 <section class="block home-tx">
                     <div class="block-head">
-                        <h2>🧾 Transaksi Bulan Ini</h2>
-                        <button class="link-btn" type="button" data-goto="history">Lihat semua ›</button>
+                        <h2>Transaksi Bulan Ini</h2>
+                        <button class="link-btn" type="button" data-goto="history">Lihat Semua ›</button>
                     </div>
                     <div class="env-search-row">
                         <label class="search-wrap">
                             <svg class="ico"><use href="#i-search"/></svg>
-                            <input type="search" id="homeSearch" class="search" placeholder="Cari merchant / catatan..." aria-label="Cari transaksi bulan ini" />
+                            <input type="search" id="homeSearch" class="search" placeholder="Cari merchant, kategori, atau catatan..." aria-label="Cari transaksi bulan ini" />
                         </label>
                         <div class="env-sort-wrap">
-                            <button class="env-sort-icon-btn" id="homeFilterBtn" type="button" aria-label="Urutkan &amp; Filter Transaksi" title="Urutkan &amp; Filter">
-                                <svg class="ico"><use href="#i-swap"/></svg>
+                            <button class="env-sort-icon-btn home-filter-circle" id="homeFilterBtn" type="button" aria-label="Urutkan &amp; Filter Transaksi" title="Urutkan &amp; Filter">
+                                <svg class="ico"><use href="#i-tune"/></svg>
                                 <span class="env-sort-dot hidden" id="homeFilterDot" aria-hidden="true"></span>
                             </button>
                             <div class="env-sort-menu hidden" id="homeFilterMenu" role="menu"></div>
                         </div>
                     </div>
+                    <div class="chips home-quick-chips" id="homeQuickChips"></div>
                     <div class="tx-filter-meta hidden" id="homeFilterMeta"></div>
                     <div class="tx-list" id="homeList"></div>
                 </section>
