@@ -11,8 +11,8 @@
  */
 "use strict";
 
-const APP_VERSION = "3.6.0";
-const APK_FILENAME = "Catalyst-v3.6.0-release.apk";
+const APP_VERSION = "3.6.1";
+const APK_FILENAME = "Catalyst-v3.6.1-release.apk";
 const APK_SIZE_LABEL = "~38,7 MB";
 function apkDownloadUrl() {
   return (typeof window !== "undefined" && window.CATALYST_APK_URL && String(window.CATALYST_APK_URL).trim())
@@ -413,10 +413,11 @@ function accountStyle(name) {
   if (/^tabungan\b/i.test(name || "")) return GOAL_ACCOUNT_STYLE;
   return { name: name || "Lainnya", emoji: "💳", c: "#475569", tint: "#475569", bg: "#E2E8F0", group: "OTHER", catLabel: "Lainnya" };
 }
-function accountLogoHtml(name, sizePx = 36) {
-  if (window.CatalystCatalog) return window.CatalystCatalog.logoHtml(name, sizePx);
+function accountLogoHtml(name, sizePx = 36, opts = undefined) {
+  if (window.CatalystCatalog) return window.CatalystCatalog.logoHtml(name, sizePx, opts);
   const s = accountStyle(name);
-  return `<span class="acct-logo-wrap" style="width:${sizePx}px;height:${sizePx}px;border-radius:10px;background:${s.bg};color:${s.tint || s.c}" aria-hidden="true">${s.svg ? JAR_ICON : esc(s.emoji || "💳")}</span>`;
+  const bg = opts && opts.seamless ? "transparent" : s.bg;
+  return `<span class="acct-logo-wrap" style="width:${sizePx}px;height:${sizePx}px;border-radius:10px;background:${bg};color:${s.tint || s.c}" aria-hidden="true">${s.svg ? JAR_ICON : esc(s.emoji || "💳")}</span>`;
 }
 function catVars(name) {
   const s = categoryStyle(name);
@@ -2012,13 +2013,17 @@ function renderAccounts() {
 
   el.innerHTML = shown.map((name) => {
     const val = Number(map[name]) || 0;
-    const ratio = val > 0 && totalPos > 0 ? clamp((val / totalPos) * 100, 5, 100) : 0;
+    const ratio = val > 0 && totalPos > 0 ? clamp((val / totalPos) * 100, 3, 100) : 0;
     const vBadge = vaultBadgeText(vaultMap[name.toLowerCase()]);
-    const featured = !!vBadge;
+    const theme = window.CatalystCatalog && window.CatalystCatalog.cardTheme
+      ? window.CatalystCatalog.cardTheme(name)
+      : { mode: "tinted", start: "", end: "" };
+    const cardCls = `acct acct-${theme.mode}`;
+    const cardVars = `${acctVars(name)};--card-s:${theme.start};--card-e:${theme.end}`;
     return `
-      <button class="acct${featured ? " acct-featured" : ""}" style="${acctVars(name)}" type="button" data-open-wallet="${esc(name)}">
+      <button class="${cardCls}" style="${cardVars}" type="button" data-open-wallet="${esc(name)}">
         <div class="acct-main">
-          ${accountLogoHtml(name, 34)}
+          ${accountLogoHtml(name, 36, { seamless: true })}
           <div class="acct-info">
             <div class="acct-name">${esc(name)}</div>
             <div class="acct-val ${val < 0 ? "neg" : ""}">${esc(fmtRp(val))}</div>
@@ -4098,7 +4103,7 @@ function renderHeroTicker() {
   const groupHtml = groupItems.map((it) => {
     const up = it.pct >= 0;
     const pctStr = `${up ? "▲ +" : "▼ "}${it.pct.toFixed(2).replace(".", ",")}%`;
-    return `<span class="ticker-item" data-coin="${esc(it.coinId)}"><span class="ticker-dot" style="background:${esc(it.accent)}" aria-hidden="true"></span><span class="ticker-sym">${esc(it.symbol)}</span><span class="ticker-price">${esc(fmtCryptoTickerPrice(it.priceIdr))}</span><span class="ticker-pct ${up ? "up" : "down"}">${esc(pctStr)}</span></span>`;
+    return `<span class="ticker-item" data-coin="${esc(it.coinId)}"><span class="ticker-dot" style="background:${esc(it.accent)}" aria-hidden="true"></span><span class="ticker-sym">${esc(it.symbol)}</span><span class="ticker-price">${esc(fmtCryptoTickerPrice(it.priceIdr))}</span><span class="ticker-pct ${up ? "up" : "down"}">${esc(pctStr)}</span></span><span class="ticker-sep" aria-hidden="true">•</span>`;
   }).join("");
 
   // Kecepatan konstan ~3.3 detik per item sehingga mulus dan mudah dibaca di HP maupun PC

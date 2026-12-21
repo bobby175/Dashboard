@@ -199,20 +199,64 @@
     return null;
   }
 
-  function logoHtml(name, sizePx = 36) {
+  // Warna latar asli hasil sampling PNG account_logos agar background kartu dompet menyatu mulus dengan logo bank
+  const LOGO_CARD_THEMES = {
+    krom: { mode: "solid-dark", start: "#6339CB", end: "#4F28B3" },
+    dana: { mode: "solid-dark", start: "#389FEC", end: "#258CE2" },
+    jago: { mode: "solid-light", start: "#FEC553", end: "#FDAC01" },
+    bca: { mode: "solid-dark", start: "#126DB3", end: "#1367AF" },
+    flazz: { mode: "solid-dark", start: "#126DB3", end: "#1367AF" },
+    bri: { mode: "solid-dark", start: "#0059C9", end: "#004BB0" },
+    brizzi: { mode: "solid-dark", start: "#0059C9", end: "#004BB0" },
+    gopay: { mode: "solid-dark", start: "#01AED6", end: "#0098BE" },
+    ovo: { mode: "solid-dark", start: "#7343FB", end: "#5A29DC" },
+    bni: { mode: "solid-light", start: "#DFEF59", end: "#D3E444" },
+    tapcash: { mode: "solid-light", start: "#DFEF59", end: "#D3E444" },
+    mandiri: { mode: "solid-light", start: "#FCC547", end: "#E5A520" },
+    emoney: { mode: "solid-light", start: "#FCC547", end: "#E5A520" },
+    cimb: { mode: "solid-dark", start: "#C30109", end: "#AE0103" },
+    linkaja: { mode: "solid-dark", start: "#ED1B24", end: "#CC141C" },
+    maybank: { mode: "solid-light", start: "#FFC500", end: "#EBB200" },
+    bcasyariah: { mode: "solid-dark", start: "#00AAFF", end: "#008EE0" },
+    saqu: { mode: "solid-dark", start: "#1641BD", end: "#1641BB" },
+    uob: { mode: "solid-dark", start: "#3782D5", end: "#005DB5" },
+    hibank: { mode: "solid-dark", start: "#C95A28", end: "#A8471C" },
+    allo: { mode: "solid-dark", start: "#333333", end: "#1F1F1F" },
+    muamalat: { mode: "solid-dark", start: "#A86DDD", end: "#823DBD" },
+    sinarmas: { mode: "solid-dark", start: "#DF3126", end: "#A41810" },
+    bankjatim: { mode: "solid-dark", start: "#003E2F", end: "#01684F" },
+    sakuku: { mode: "solid-dark", start: "#869AAE", end: "#4D6D82" },
+    neobank: { mode: "solid-light", start: "#FFD401", end: "#F0BE00" },
+  };
+
+  function cardTheme(name) {
+    const s = findAccount(name);
+    const key = String(s.logoKey || "").toLowerCase();
+    if (LOGO_CARD_THEMES[key]) return LOGO_CARD_THEMES[key];
+    if (key && !NON_IMAGE_KEYS.has(key)) {
+      return { mode: "solid-white", start: "#FFFFFF", end: "#FFFFFF" };
+    }
+    return { mode: "tinted", start: s.bg || "#E2E8F0", end: s.bg || "#E2E8F0" };
+  }
+
+  function logoHtml(name, sizePx = 36, opts = {}) {
+    const seamless = !!(opts && opts.seamless);
     const s = findAccount(name);
     const radius = Math.max(8, Math.round(sizePx * 0.28));
     if (s.svg === "i-jar") {
-      return `<span class="acct-logo-wrap" style="width:${sizePx}px;height:${sizePx}px;border-radius:${radius}px;background:${s.bg};color:${s.tint}" aria-hidden="true"><svg class="art" style="width:${Math.round(sizePx * 0.6)}px;height:${Math.round(sizePx * 0.6)}px"><use href="#i-jar"/></svg></span>`;
+      const bg = seamless ? "transparent" : s.bg;
+      return `<span class="acct-logo-wrap${seamless ? " is-seamless" : ""}" style="width:${sizePx}px;height:${sizePx}px;border-radius:${radius}px;background:${bg};color:${s.tint}" aria-hidden="true"><svg class="art" style="width:${Math.round(sizePx * 0.6)}px;height:${Math.round(sizePx * 0.6)}px"><use href="#i-jar"/></svg></span>`;
     }
     if (s.logoKey && !NON_IMAGE_KEYS.has(s.logoKey)) {
       const fs = Math.max(10, Math.round(sizePx * 0.3));
-      const pad = Math.max(3, Math.round(sizePx * 0.1));
+      const pad = seamless ? 0 : Math.max(3, Math.round(sizePx * 0.1));
       const fallback = escapeAttr(s.logoText || s.emoji || "🏦");
-      return `<span class="acct-logo-wrap is-brand" style="width:${sizePx}px;height:${sizePx}px;border-radius:${radius}px;padding:${pad}px;color:${s.tint};font-size:${fs}px" aria-hidden="true"><img src="account_logos/${escapeAttr(s.logoKey)}.png" alt="" loading="lazy" onerror="this.replaceWith(document.createTextNode('${fallback}'))" /></span>`;
+      const cls = seamless ? "acct-logo-wrap is-seamless" : "acct-logo-wrap is-brand";
+      return `<span class="${cls}" style="width:${sizePx}px;height:${sizePx}px;border-radius:${radius}px;padding:${pad}px;color:${s.tint};font-size:${fs}px" aria-hidden="true"><img src="account_logos/${escapeAttr(s.logoKey)}.png" alt="" loading="lazy" onerror="this.replaceWith(document.createTextNode('${fallback}'))" /></span>`;
     }
-    const emoSize = Math.max(14, Math.round(sizePx * 0.5));
-    return `<span class="acct-logo-wrap" style="width:${sizePx}px;height:${sizePx}px;border-radius:${radius}px;background:${s.bg};color:${s.tint};font-size:${emoSize}px" aria-hidden="true">${escapeAttr(s.emoji || s.logoText || "💳")}</span>`;
+    const emoSize = Math.max(14, Math.round(sizePx * (seamless ? 0.58 : 0.5)));
+    const bg = seamless ? "transparent" : s.bg;
+    return `<span class="acct-logo-wrap${seamless ? " is-seamless" : ""}" style="width:${sizePx}px;height:${sizePx}px;border-radius:${radius}px;background:${bg};color:${s.tint};font-size:${emoSize}px" aria-hidden="true">${escapeAttr(s.emoji || s.logoText || "💳")}</span>`;
   }
 
   function findCryptoMeta(coinId, symbol = "") {
@@ -231,6 +275,7 @@
     STARTER_ACCOUNTS,
     findAccount,
     matchWallet,
+    cardTheme,
     logoHtml,
     findCryptoMeta,
   };

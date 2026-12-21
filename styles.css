@@ -620,54 +620,73 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--p
 .pill-link-btn:hover { opacity: 0.9; transform: translateY(-1px); }
 
 .acct {
-    position: relative; flex: none; width: 166px; min-height: 130px; border-radius: 20px; padding: 13px 14px 12px;
-    background: linear-gradient(145deg, color-mix(in srgb, var(--ac) 13%, var(--surface)) 0%, color-mix(in srgb, var(--ac) 4%, var(--surface)) 100%);
-    border: 1px solid color-mix(in srgb, var(--ac) 24%, var(--line)); color: var(--text);
-    box-shadow: 0 6px 18px -12px rgba(45, 20, 60, 0.2); scroll-snap-align: start; cursor: pointer; text-align: left;
-    display: flex; flex-direction: column; justify-content: space-between; gap: 8px; overflow: hidden;
+    position: relative; flex: none; width: 176px; border-radius: 16px; padding: 11px 11px 9px;
+    background: var(--surface); border: 1px solid var(--line); color: var(--text);
+    box-shadow: var(--shadow-sm); scroll-snap-align: start; cursor: pointer; text-align: left;
+    overflow: hidden;
     transition: transform 0.14s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
-[data-theme="dark"] .acct {
-    background: linear-gradient(145deg, color-mix(in srgb, var(--ac) 22%, var(--surface)) 0%, color-mix(in srgb, var(--ac) 9%, var(--surface)) 100%);
+.acct:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
+.acct.acct-solid-dark {
+    background: linear-gradient(90deg, var(--card-s) 0%, var(--card-e) 100%);
+    border-color: rgba(255, 255, 255, 0.16); color: #fff;
+}
+.acct.acct-solid-light {
+    background: linear-gradient(90deg, var(--card-s) 0%, var(--card-e) 100%);
+    border-color: rgba(15, 23, 42, 0.08); color: #1F1629;
+}
+.acct.acct-solid-white {
+    background: #FFFFFF; border-color: var(--line-2); color: #1F1629;
+}
+.acct.acct-tinted {
+    background: linear-gradient(135deg, var(--abg) 0%, color-mix(in srgb, var(--abg) 72%, #FFFFFF) 100%);
+    border-color: color-mix(in srgb, var(--ac) 24%, var(--line)); color: var(--text);
+}
+[data-theme="dark"] .acct.acct-tinted {
+    background: linear-gradient(135deg, color-mix(in srgb, var(--ac) 24%, var(--surface)) 0%, color-mix(in srgb, var(--ac) 12%, var(--surface)) 100%);
     border-color: color-mix(in srgb, var(--ac) 34%, var(--line));
 }
-.acct:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--ac) 48%, var(--line-2)); box-shadow: var(--shadow); }
-.acct.acct-featured {
-    background: linear-gradient(145deg, var(--ac) 0%, color-mix(in srgb, var(--ac) 62%, #1E0B3B) 100%);
-    border-color: rgba(255, 255, 255, 0.22); color: #fff;
-    box-shadow: 0 12px 26px -12px color-mix(in srgb, var(--ac) 65%, transparent);
-}
-.acct.acct-featured::after {
-    content: ""; position: absolute; width: 92px; height: 92px; border-radius: 50%;
-    background: rgba(255, 255, 255, 0.12); top: -24px; right: -22px; pointer-events: none;
-}
-.acct-main { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; position: relative; z-index: 1; }
+.acct-main { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .acct-logo-wrap {
     display: inline-grid; place-items: center; flex: none; overflow: hidden;
     font-weight: 900; line-height: 1;
 }
 .acct-logo-wrap.is-brand { background: #FFFFFF; border: 1px solid rgba(15, 23, 42, 0.08); }
+.acct-logo-wrap.is-seamless { background: transparent; border: none; padding: 0; }
 .acct-logo-wrap img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.acct-logo-wrap.is-seamless img { object-fit: cover; }
 .acct-logo-wrap .art { width: 20px; height: 20px; }
-.acct-info { min-width: 0; width: 100%; }
+.acct-info { min-width: 0; flex: 1; }
 .acct-badge {
     width: 32px; height: 32px; border-radius: 11px; display: grid; place-items: center;
     background: var(--abg); color: var(--ac); font-size: 16px; flex: none;
 }
 [data-theme="dark"] .acct-badge { background: color-mix(in srgb, var(--ac) 26%, transparent); }
-.acct-name { font-size: 12.5px; font-weight: 700; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.25; }
-.acct.acct-featured .acct-name { color: rgba(255, 255, 255, 0.9); }
-.acct-val { font-size: 15.5px; font-weight: 900; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; font-variant-numeric: tabular-nums; }
-.acct.acct-featured .acct-val { color: #fff; }
+.acct-name { font-size: 13px; font-weight: 800; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.25; }
+.acct.acct-solid-dark .acct-name { color: rgba(255, 255, 255, 0.9); }
+.acct.acct-solid-light .acct-name,
+.acct.acct-solid-white .acct-name { color: #3D2A3F; }
+.acct-val { font-size: 13.5px; font-weight: 900; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.acct.acct-solid-dark .acct-val { color: #fff; }
+.acct.acct-solid-light .acct-val,
+.acct.acct-solid-white .acct-val { color: #1F1629; }
 .acct-val.neg { color: var(--expense); }
-.acct.acct-featured .acct-val.neg { color: #FECACA; }
-.acct-bar { height: 4px; background: color-mix(in srgb, var(--ac) 16%, transparent); border-radius: 99px; overflow: hidden; position: relative; z-index: 1; }
+.acct.acct-solid-dark .acct-val.neg { color: #FECACA; }
+.acct.acct-solid-light .acct-val.neg { color: #9F1239; }
+.acct-bar { height: 3px; background: color-mix(in srgb, var(--ac) 16%, transparent); border-radius: 99px; overflow: hidden; margin-top: 9px; }
 .acct-bar > span { display: block; height: 100%; border-radius: 99px; background: var(--ac); }
-.acct.acct-featured .acct-bar { background: rgba(255, 255, 255, 0.28); }
-.acct.acct-featured .acct-bar > span { background: #fff; }
-.acct.acct-featured .acct-vault-tag {
-    display: inline-block; margin-top: 4px; padding: 2px 8px; border-radius: 8px;
-    background: rgba(255, 255, 255, 0.22); color: #fff; font-size: 10.5px; font-weight: 800;
+.acct.acct-solid-dark .acct-bar { background: rgba(255, 255, 255, 0.28); }
+.acct.acct-solid-dark .acct-bar > span { background: #fff; }
+.acct.acct-solid-light .acct-bar { background: rgba(15, 23, 42, 0.14); }
+.acct.acct-solid-light .acct-bar > span { background: rgba(31, 22, 41, 0.72); }
+.acct.acct-solid-white .acct-bar { background: #E5E7EB; }
+.acct.acct-solid-dark .acct-vault-tag {
+    display: inline-block; margin-top: 2px; padding: 1px 6px; border-radius: 6px;
+    background: rgba(255, 255, 255, 0.22); color: #fff; font-size: 10px; font-weight: 800;
+}
+.acct.acct-solid-light .acct-vault-tag {
+    display: inline-block; margin-top: 2px; padding: 1px 6px; border-radius: 6px;
+    background: rgba(15, 23, 42, 0.10); color: #1F1629; font-size: 10px; font-weight: 800;
 }
 
 /* ---------- Pencarian & chip filter ---------- */
@@ -1650,7 +1669,7 @@ body[data-reception="1"] .bottom-nav {
 
 /* ---------- Live Coin Ticker di Hero ---------- */
 .hero-ticker {
-    margin-top: 13px; padding: 2px 0;
+    margin-top: 11px; padding: 8px 0 2px; border-top: 1px solid rgba(255, 255, 255, 0.16);
     overflow: hidden; cursor: pointer; position: relative;
     width: 100%; min-width: 0;
     -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 18px, #000 calc(100% - 18px), transparent 100%);
@@ -1658,14 +1677,14 @@ body[data-reception="1"] .bottom-nav {
 }
 .hero-ticker-track {
     display: flex; align-items: center; width: max-content;
-    font-size: 11.5px; font-weight: 700; color: rgba(255, 255, 255, 0.96);
-    line-height: 1.35;
+    font-size: 12px; font-weight: 700; color: rgba(255, 255, 255, 0.96);
+    line-height: 1.4;
     will-change: transform;
     animation: tickerScroll var(--ticker-duration, 64s) linear infinite;
 }
 .hero-ticker-group {
     display: flex; align-items: center; flex-shrink: 0; white-space: nowrap;
-    gap: 8px; padding-right: 8px;
+    gap: 14px; padding-right: 14px;
 }
 @keyframes tickerScroll {
     0% { transform: translate3d(0, 0, 0); }
@@ -1673,10 +1692,6 @@ body[data-reception="1"] .bottom-nav {
 }
 .ticker-item {
     display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;
-    padding: 5px 11px; border-radius: 999px;
-    background: rgba(255, 255, 255, 0.16);
-    border: 1px solid rgba(255, 255, 255, 0.22);
-    backdrop-filter: blur(6px);
 }
 .ticker-dot {
     width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0;
