@@ -11,9 +11,9 @@
  */
 "use strict";
 
-const APP_VERSION = "3.5.1";
-const APK_FILENAME = "Catalyst-v3.5.1-release.apk";
-const APK_SIZE_LABEL = "~38,6 MB";
+const APP_VERSION = "3.5.2";
+const APK_FILENAME = "Catalyst-v3.5.2-release.apk";
+const APK_SIZE_LABEL = "~38,7 MB";
 function apkDownloadUrl() {
   return (typeof window !== "undefined" && window.CATALYST_APK_URL && String(window.CATALYST_APK_URL).trim())
     ? String(window.CATALYST_APK_URL).trim()
@@ -763,6 +763,10 @@ const api = {
   streakNoSpendToggle: (date, enabled) => localOr(() => callApi("streakNoSpendToggle", { date, enabled })),
   streakNoSpendSync: (dates, mode = "merge") => localOr(() => callApi("streakNoSpendSync", { dates, mode })),
   accountPrefsSync: (accountPrefs, force = false) => localOr(() => callApi("accountPrefsSync", { accountPrefs, force })),
+  resetAllData: (opts = {}) => localOr(() => callApi("resetAllData", {
+    includeReception: !!opts.includeReception,
+    resetAccountPrefs: !!opts.resetAccountPrefs,
+  })),
 };
 
 // ---------------- Data ----------------
@@ -5864,6 +5868,14 @@ function renderSettings() {
         </div>
       </div>
       <div class="set-row">
+        <span class="set-ico" style="background:var(--expense-soft);color:var(--expense)">🔄</span>
+        <div class="set-text">
+          <div class="set-title">Reset Data &amp; Mulai dari 0</div>
+          <div class="set-sub">Kosongkan semua data &amp; atur saldo awal tanpa ganti link${local ? " (Mode Lokal)" : " Google Sheet"}.</div>
+        </div>
+        <button class="btn btn-danger-soft btn-sm" type="button" data-action="reset-all-data">Reset ke 0</button>
+      </div>
+      <div class="set-row">
         <span class="set-ico"><svg class="ico"><use href="#i-logout"/></svg></span>
         <div class="set-text"><div class="set-title">${local ? "Keluar & Reset Lokal" : "Putuskan koneksi"}</div><div class="set-sub">Hapus konfigurasi &amp; data di browser ini lalu kembali ke halaman awal.</div></div>
         <button class="btn btn-danger-soft btn-sm" type="button" data-action="disconnect">${local ? "Reset" : "Putuskan"}</button>
@@ -5871,6 +5883,303 @@ function renderSettings() {
     </section>
 
     <p class="foot">Catalyst Web v${APP_VERSION} · ${local ? "Mode Database Lokal (Offline)" : "Sinkron penuh dengan aplikasi Android"}.</p>`;
+}
+
+const POST_RESET_QUICK_WALLETS = [
+  "Tunai", "DANA", "GoPay", "OVO", "ShopeePay",
+  "BCA", "Mandiri", "BRI", "BNI",
+  "Krom Bank", "Bank Jago", "SeaBank",
+];
+
+function parseResetBalDigits(raw) {
+  const d = String(raw || "").replace(/\D+/g, "");
+  return d ? (Number(d) || 0) : 0;
+}
+
+function formatResetBalDigits(raw) {
+  const d = String(raw || "").replace(/\D+/g, "").replace(/^0+(?=\d)/, "");
+  if (!d) return "";
+  return d.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+}
+
+function openResetAllDataSheet() {
+  const local = isLocalMode();
+  const html = `
+    <div class="form" id="resetDataForm">
+      <p style="font-size:13px;line-height:1.5;color:var(--muted);margin-bottom:12px">
+        ${local
+          ? "Semua <b>Transaksi, Budget, Goal, Berulang, Hutang/Piutang, Crypto, Kantong &amp; Deposito</b>, serta <b>Api Streak</b> di browser ini akan dikosongkan ke 0."
+          : "Semua <b>Transaksi, Budget, Goal, Berulang, Hutang/Piutang, Crypto, Kantong &amp; Deposito</b>, serta <b>Api Streak</b> di Google Sheet dan browser ini akan dikosongkan ke 0."}
+      </p>
+      <div class="setup-bal-note">
+        ${local
+          ? "Pengaturan &amp; Gemini API Key tetap tersimpan. Setelah kosong, Anda langsung bisa mengatur <b>Saldo Awal</b>."
+          : "<b>Link Apps Script, Secret, Gemini API Key, dan pengaturan tetap sama</b> (tidak perlu deploy ulang). Setelah kosong, Anda langsung bisa mengatur <b>Saldo Awal</b>."}
+      </div>
+      <label class="switch-row" style="cursor:pointer;margin-bottom:10px">
+        <div class="switch-text">
+          <div class="switch-title" style="font-size:13.5px">Ikut hapus data Buku Resepsi</div>
+          <div class="switch-sub">Hapus juga daftar Amplop &amp; Kado Resepsi (default tidak dihapus).</div>
+        </div>
+        <span class="switch">
+          <input type="checkbox" id="resetIncludeRec" />
+          <span class="track"></span>
+        </span>
+      </label>
+      <div id="resetErrBox" class="hidden" style="margin-bottom:12px;padding:10px 12px;border-radius:14px;background:var(--expense-soft);color:var(--expense);font-size:12.5px;font-weight:700;line-height:1.45">
+        <div id="resetErrMsg"></div>
+        <button type="button" class="btn btn-soft btn-sm hidden" id="resetCopyCodeBtn" style="margin-top:8px;width:100%">📋 Salin Code.gs v10 Terbaru</button>
+      </div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-ghost" id="resetCancelBtn">Batal</button>
+        <button type="button" class="btn btn-danger" id="resetConfirmBtn" style="flex:1">Ya, Reset ke 0</button>
+      </div>
+    </div>`;
+
+  openSheet("Reset Data & Mulai dari 0", html, (body) => {
+    const cancelBtn = body.querySelector("#resetCancelBtn");
+    const confirmBtn = body.querySelector("#resetConfirmBtn");
+    const includeRecEl = body.querySelector("#resetIncludeRec");
+    const errBox = body.querySelector("#resetErrBox");
+    const errMsg = body.querySelector("#resetErrMsg");
+    const copyCodeBtn = body.querySelector("#resetCopyCodeBtn");
+
+    cancelBtn.addEventListener("click", () => closeSheet());
+    copyCodeBtn.addEventListener("click", () => copyCodeGs(copyCodeBtn));
+
+    confirmBtn.addEventListener("click", async () => {
+      const includeReception = !!(includeRecEl && includeRecEl.checked);
+      confirmBtn.disabled = true;
+      cancelBtn.disabled = true;
+      confirmBtn.textContent = local ? "Mereset data lokal..." : "Mengosongkan Google Sheet...";
+      errBox.classList.add("hidden");
+      copyCodeBtn.classList.add("hidden");
+
+      try {
+        if (!local) {
+          const ep = envelopeEndpoint();
+          const usesCustomEnv = !!(ep.url && (ep.url !== state.url || ep.secret !== state.secret));
+          let res;
+          try {
+            res = await api.resetAllData({
+              includeReception: includeReception && !usesCustomEnv,
+              resetAccountPrefs: false,
+            });
+          } catch (apiErr) {
+            const msg = String((apiErr && apiErr.message) || "");
+            if (/missing transaction/i.test(msg)) {
+              const outdated = new Error("Apps Script Anda masih versi lama (< v10). Salin Code.gs v10 terbaru, tempel di Apps Script lalu Deploy → Manage deployments → Edit → New version, kemudian coba reset lagi.");
+              outdated.isOutdated = true;
+              throw outdated;
+            }
+            throw apiErr;
+          }
+          if (!res || res.ok === false || (Number(res.apiVersion) > 0 && Number(res.apiVersion) < 10)) {
+            const outdated = new Error("Apps Script Anda masih versi lama (< v10). Salin Code.gs v10 terbaru, tempel di Apps Script lalu Deploy → Manage deployments → Edit → New version, kemudian coba reset lagi.");
+            outdated.isOutdated = true;
+            throw outdated;
+          }
+          if (includeReception && usesCustomEnv) {
+            await callApiAt(ep, "resetAllData", { includeReception: true, resetAccountPrefs: false });
+          }
+        }
+
+        // Bersihkan state lokal & cache browser tanpa mengubah URL/Secret/Gemini/pengaturan
+        state.transactions = [];
+        state.budgets = [];
+        state.goals = [];
+        state.recurring = [];
+        state.debts = [];
+        state.debtPayments = [];
+        state.crypto = [];
+        state.bankPockets = [];
+        state.bankDeposits = [];
+        if (includeReception) {
+          state.envelopes = [];
+          state.gifts = [];
+        }
+        saveNoSpendDates([]);
+        saveNoSpendPending({});
+        localRev++;
+        saveCache();
+        render();
+        toast(local ? "Semua data lokal berhasil direset ke 0 ✓" : "Data Google Sheet & web berhasil direset ke 0 ✓");
+        openPostResetInitialBalanceSheet();
+      } catch (err) {
+        errMsg.textContent = (err && err.message) || "Gagal mereset data.";
+        errBox.classList.remove("hidden");
+        if (err && err.isOutdated) copyCodeBtn.classList.remove("hidden");
+        confirmBtn.disabled = false;
+        cancelBtn.disabled = false;
+        confirmBtn.textContent = "Ya, Reset ke 0";
+      }
+    });
+  });
+}
+
+function openPostResetInitialBalanceSheet() {
+  const local = isLocalMode();
+  const rows = [
+    { wallet: "Tunai", amountRaw: "" },
+    { wallet: "BCA", amountRaw: "" },
+    { wallet: "DANA", amountRaw: "" },
+  ];
+
+  const html = `
+    <div class="form" id="postResetBalForm">
+      <p class="setup-bal-note">
+        ${local
+          ? "Semua data sudah bersih ke 0 ✓ Isi saldo dompet/bank saat ini agar <b>Total Aset</b> langsung akurat (tidak menambah pemasukan bulan ini)."
+          : "Semua data sudah bersih ke 0 ✓ Isi saldo dompet/bank saat ini agar <b>Total Aset</b> langsung akurat (tidak menambah pemasukan bulan ini) dan tersinkron ke Google Sheet yang sama."}
+      </p>
+      <div class="field-label">Pilih Dompet / Bank</div>
+      <div class="setup-bal-chips" id="prBalChips"></div>
+      <div class="setup-bal-custom-row">
+        <input type="text" id="prBalCustomInput" placeholder="Dompet/Bank lain (mis. Jenius)" autocomplete="off" />
+        <button type="button" class="btn btn-soft btn-sm" id="prBalCustomAddBtn">+ Tambah</button>
+      </div>
+      <div class="setup-bal-rows" id="prBalRows"></div>
+      <div class="setup-bal-total-bar">
+        <span>Total Aset Awal</span>
+        <b id="prBalTotal">Rp 0</b>
+      </div>
+      <button type="button" class="btn btn-primary btn-block" id="prBalSaveBtn">Simpan Saldo Awal</button>
+      <button type="button" class="btn btn-ghost btn-block setup-bal-skip-btn" id="prBalSkipBtn">Lewati (Mulai dari Rp 0)</button>
+    </div>`;
+
+  openSheet("Atur Saldo Awal 💰", html, (body) => {
+    const chipsEl = body.querySelector("#prBalChips");
+    const rowsEl = body.querySelector("#prBalRows");
+    const totalEl = body.querySelector("#prBalTotal");
+    const customInp = body.querySelector("#prBalCustomInput");
+    const customAddBtn = body.querySelector("#prBalCustomAddBtn");
+    const saveBtn = body.querySelector("#prBalSaveBtn");
+    const skipBtn = body.querySelector("#prBalSkipBtn");
+
+    function updateTotal() {
+      const sum = rows.reduce((acc, r) => acc + parseResetBalDigits(r.amountRaw), 0);
+      totalEl.textContent = fmtRpRaw(sum);
+      saveBtn.textContent = sum > 0 ? "Simpan Saldo Awal" : "Mulai dari Rp 0";
+    }
+
+    function renderRows() {
+      const selectedSet = new Set(rows.map((r) => r.wallet.toLowerCase()));
+      chipsEl.innerHTML = POST_RESET_QUICK_WALLETS.map((w) => {
+        const active = selectedSet.has(w.toLowerCase());
+        return `<button type="button" class="setup-bal-chip ${active ? "active" : ""}" data-pr-chip="${esc(w)}">${active ? "✓" : "+"} ${esc(w)}</button>`;
+      }).join("");
+      chipsEl.querySelectorAll("[data-pr-chip]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const w = btn.dataset.prChip;
+          const idx = rows.findIndex((r) => sameText(r.wallet, w));
+          if (idx >= 0) rows.splice(idx, 1);
+          else rows.push({ wallet: w, amountRaw: "" });
+          renderRows();
+        });
+      });
+
+      rowsEl.innerHTML = rows.map((row, idx) => `
+        <div class="setup-bal-row">
+          <div class="setup-bal-row-top">
+            <b>${esc(row.wallet)}</b>
+            <button type="button" class="setup-bal-del" data-pr-del="${idx}" aria-label="Hapus ${esc(row.wallet)}">✕</button>
+          </div>
+          <div class="setup-bal-input-wrap">
+            <span>Rp</span>
+            <input type="text" inputmode="numeric" data-pr-amt="${idx}" value="${esc(row.amountRaw)}" placeholder="0" autocomplete="off" />
+          </div>
+        </div>`).join("");
+
+      rowsEl.querySelectorAll("[data-pr-del]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          rows.splice(Number(btn.dataset.prDel), 1);
+          renderRows();
+        });
+      });
+      rowsEl.querySelectorAll("[data-pr-amt]").forEach((inp) => {
+        inp.addEventListener("input", () => {
+          const idx = Number(inp.dataset.prAmt);
+          const formatted = formatResetBalDigits(inp.value);
+          inp.value = formatted;
+          if (rows[idx]) rows[idx].amountRaw = formatted;
+          updateTotal();
+        });
+      });
+      updateTotal();
+    }
+
+    const addCustom = () => {
+      const clean = String(customInp.value || "").trim();
+      if (!clean) return;
+      const st = accountStyle(clean);
+      const canon = st && st.logoKey !== "custom" && !/^tabungan\b/i.test(clean) ? st.name : clean;
+      if (!rows.some((r) => sameText(r.wallet, canon))) {
+        rows.push({ wallet: canon, amountRaw: "" });
+      }
+      customInp.value = "";
+      renderRows();
+    };
+    customAddBtn.addEventListener("click", addCustom);
+    customInp.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); addCustom(); }
+    });
+
+    skipBtn.addEventListener("click", () => {
+      closeSheet();
+      toast("Siap mulai mencatat dari Rp 0 ✓");
+    });
+
+    saveBtn.addEventListener("click", async () => {
+      const entries = rows
+        .map((r) => ({ wallet: String(r.wallet || "").trim(), amount: parseResetBalDigits(r.amountRaw) }))
+        .filter((r) => r.wallet);
+      const today = todayIso();
+      const nowDt = new Date();
+      const jam = `${pad2(nowDt.getHours())}:${pad2(nowDt.getMinutes())}`;
+      const initialTxs = entries
+        .filter((e) => e.amount > 0)
+        .map((e) => ({
+          id: uuid(),
+          tanggal: today,
+          jam,
+          tipe: "Pemasukan",
+          kategori: "Saldo Awal",
+          merchant: `Saldo Awal ${e.wallet}`,
+          deskripsi: "Penyesuaian saldo awal setelah reset data",
+          jumlah: e.amount,
+          sumber: "saldo-awal",
+          akun: e.wallet,
+        }));
+
+      saveBtn.disabled = true;
+      skipBtn.disabled = true;
+      saveBtn.textContent = "Menyimpan saldo awal...";
+      try {
+        entries.forEach((e) => addAddedAccount(e.wallet));
+        if (!local) {
+          for (const tx of initialTxs) {
+            await callApi("save", { transaction: tx, notify: false });
+          }
+          if (entries.length > 0) markAccountPrefsDirtyAndPush();
+        }
+        initialTxs.forEach((tx) => state.transactions.unshift(tx));
+        localRev++;
+        saveCache();
+        render();
+        closeSheet();
+        toast(initialTxs.length > 0
+          ? `Saldo awal ${initialTxs.length} dompet berhasil disimpan ✓`
+          : "Siap mulai mencatat dari Rp 0 ✓");
+      } catch (err) {
+        toast((err && err.message) || "Gagal menyimpan saldo awal.", "error");
+        saveBtn.disabled = false;
+        skipBtn.disabled = false;
+        updateTotal();
+      }
+    });
+
+    renderRows();
+  });
 }
 
 // ---------------- UI: sheet, toast, konfirmasi ----------------
@@ -8918,6 +9227,7 @@ function bindEvents() {
           .then((ok) => { if (ok) startLocalMode({ keepCurrentData: true, message: "Beralih ke Mode Database Lokal 📱" }); });
       case "export-backup": return exportBackupJson();
       case "import-backup": return openImportBackupPicker();
+      case "reset-all-data": return openResetAllDataSheet();
       case "dismiss-install":
         localStorage.setItem(LS_INSTALL_DISMISS, "1");
         return updateInstallBanner();

@@ -1,7 +1,7 @@
 {
-  "versionCode": 13,
-  "versionName": "3.5.1",
-  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.5.1-release.apk",
-  "releaseNotes": "Pembaruan beranda: ganti nama Saldo Total menjadi Total Aset dan tambah indikator Pertumbuhan Aset Bulanan (hijau saat plus, merah saat minus) yang otomatis mengikuti setiap transaksi.",
+  "versionCode": 14,
+  "versionName": "3.5.2",
+  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.5.2-release.apk",
+  "releaseNotes": "Fitur baru: Reset Data & Mulai dari 0 (dengan pengaturan Saldo Awal otomatis) langsung di Pengaturan tanpa perlu ganti link Apps Script.",
   "publishedAt": "2026-12-21"
 }

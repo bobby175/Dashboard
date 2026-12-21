@@ -55,7 +55,7 @@ const STREAK_NO_SPEND_PROP = 'STREAK_NO_SPEND_DATES';
 const ACCOUNT_PREFS_PROP = 'ACCOUNT_LAYOUT_PREFS';
 const DEFAULT_MONEY_ORDER = ['debt', 'vault', 'crypto', 'budget', 'goal', 'recurring', 'envelope'];
 
-const CATALYST_API_VERSION = 9;
+const CATALYST_API_VERSION = 10;
 
 function doGet(e) {
   return jsonResponse({ ok: true, apiVersion: CATALYST_API_VERSION, message: 'Catalyst API is running' });
@@ -259,6 +259,9 @@ function doPost(e) {
     if (action === 'accountPrefsSync') {
       return handleAccountPrefsSync(body);
     }
+    if (action === 'resetAllData') {
+      return handleResetAllData(body);
+    }
 
     // Endpoint MacroDroid HTTP POST (menerima notifikasi bank/e-wallet langsung ke Sheet)
     if (action === 'ingestNotification') {
@@ -304,6 +307,61 @@ function doPost(e) {
   } catch (err) {
     return jsonResponse({ ok: false, apiVersion: CATALYST_API_VERSION, error: String(err) });
   }
+}
+
+function clearSheetDataRows(ss, sheetName) {
+  const sheet = ss.getSheetByName(sheetName);
+  if (!sheet) return 0;
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return 0;
+  const count = lastRow - 1;
+  const cols = Math.max(1, sheet.getLastColumn());
+  sheet.getRange(2, 1, count, cols).clearContent();
+  if (sheet.getMaxRows() - count >= 2) {
+    try { sheet.deleteRows(2, count); } catch (e) { /* clearContent sudah membersihkan seluruh baris data */ }
+  }
+  return count;
+}
+
+/**
+ * Reset semua data keuangan di Spreadsheet ke 0 tanpa mengubah WEBHOOK_SECRET / link Web App.
+ * Secara default Buku Resepsi (Amplop & Kado) TIDAK ikut dihapus kecuali body.includeReception === true.
+ */
+function handleResetAllData(body) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const includeReception = body.includeReception === true;
+  const resetAccountPrefs = body.resetAccountPrefs === true;
+
+  const cleared = {
+    transactions: clearSheetDataRows(ss, SHEET_NAME),
+    budgets: clearSheetDataRows(ss, BUDGET_SHEET),
+    goals: clearSheetDataRows(ss, GOAL_SHEET),
+    recurring: clearSheetDataRows(ss, RECURRING_SHEET),
+    debts: clearSheetDataRows(ss, DEBT_SHEET),
+    debtPayments: clearSheetDataRows(ss, DEBT_PAYMENT_SHEET),
+    crypto: clearSheetDataRows(ss, CRYPTO_SHEET),
+    bankPockets: clearSheetDataRows(ss, POCKET_SHEET),
+    bankDeposits: clearSheetDataRows(ss, DEPOSIT_SHEET),
+    envelopes: includeReception ? clearSheetDataRows(ss, ENVELOPE_SHEET) : 0,
+    gifts: includeReception ? clearSheetDataRows(ss, GIFT_SHEET) : 0
+  };
+
+  const props = PropertiesService.getScriptProperties();
+  props.deleteProperty(STREAK_NO_SPEND_PROP);
+  if (resetAccountPrefs) {
+    props.deleteProperty(ACCOUNT_PREFS_PROP);
+  }
+
+  let totalCleared = 0;
+  Object.keys(cleared).forEach(function (k) { totalCleared += cleared[k]; });
+
+  return jsonResponse({
+    ok: true,
+    apiVersion: CATALYST_API_VERSION,
+    includeReception: includeReception,
+    cleared: cleared,
+    totalCleared: totalCleared
+  });
 }
 
 function handleUpdate(body) {
