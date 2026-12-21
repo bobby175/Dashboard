@@ -1,7 +1,7 @@
 {
-  "versionCode": 10,
-  "versionName": "3.4.8",
-  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.4.8-release.apk",
-  "releaseNotes": "Pembaruan tampilan toggle Mode Keuangan & Resepsi di Pengaturan dengan gaya Liquid Glass geser animasi.",
-  "publishedAt": "2026-12-14"
+  "versionCode": 11,
+  "versionName": "3.4.9",
+  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.4.9-release.apk",
+  "releaseNotes": "Fix filter notifikasi MacroDroid: blokir promo/kenaikan limit & pengingat tagihan cicilan GoPay, perbaiki nama merchant Bank Jago (bukan 1500 746), dan cegah dobel catat bayar tagihan lintas aplikasi (mis. Krom Bank + Kredivo).",
+  "publishedAt": "2026-12-21"
 }
