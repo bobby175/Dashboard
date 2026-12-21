@@ -518,6 +518,22 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--p
 .pill-ico .ico { width: 16px; height: 16px; }
 .pill-label { font-size: 11.5px; font-weight: 700; opacity: 0.9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pill-val { font-size: 15px; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hero-growth {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    margin-top: 11px; padding: 0 2px;
+}
+.hero-growth-label {
+    font-size: 12.5px; font-weight: 700; color: rgba(255, 255, 255, 0.88);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.hero-growth-val {
+    font-size: 14px; font-weight: 900; font-variant-numeric: tabular-nums;
+    white-space: nowrap; flex-shrink: 0;
+    color: rgba(255, 255, 255, 0.9);
+    text-shadow: 0 1px 3px rgba(24, 10, 40, 0.45);
+}
+.hero-growth-val.pos { color: #6EE7B7; }
+.hero-growth-val.neg { color: #FF8A8A; }
 .hero-status { margin-top: 10px; font-size: 12px; font-weight: 600; opacity: 0.85; min-height: 16px; }
 .hero-sm { padding-bottom: 18px; }
 .hero-title-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
@@ -1115,13 +1131,16 @@ body[data-reception="1"] .bottom-nav {
     /* Home: hero lebar, ringkasan di samping */
     #page-home .hero {
         display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
-        grid-template-areas: "top top" "label pills" "balance pills" "ticker ticker" "status status";
+        grid-template-areas: "top top" "label pills" "balance pills" "growth growth" "ticker ticker" "status status";
         column-gap: 36px; align-items: end;
     }
     #page-home .hero-top { grid-area: top; margin-bottom: 8px; }
     #page-home .hero-label { grid-area: label; margin-top: 10px; }
     #page-home .hero-balance { grid-area: balance; font-size: 54px; }
     #page-home .hero-pills { grid-area: pills; margin-top: 0; align-self: center; gap: 14px; }
+    #page-home .hero-growth { grid-area: growth; margin-top: 14px; padding: 2px 2px 0; }
+    #page-home .hero-growth-label { font-size: 13.5px; }
+    #page-home .hero-growth-val { font-size: 16px; }
     #page-home .hero-ticker { grid-area: ticker; min-width: 0; width: 100%; }
     #page-home .hero-status { grid-area: status; }
     #page-home .pill { padding: 16px 18px; border-radius: 20px; }

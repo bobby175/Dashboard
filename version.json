@@ -1,7 +1,7 @@
 {
-  "versionCode": 12,
-  "versionName": "3.5.0",
-  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.5.0-release.apk",
-  "releaseNotes": "Fitur baru: Atur Saldo Awal per dompet/bank saat pertama kali mendaftar (Mode Lokal & Cloud Google Sheet), langsung akurat tanpa menggelembungkan pemasukan bulanan.",
+  "versionCode": 13,
+  "versionName": "3.5.1",
+  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.5.1-release.apk",
+  "releaseNotes": "Pembaruan beranda: ganti nama Saldo Total menjadi Total Aset dan tambah indikator Pertumbuhan Aset Bulanan (hijau saat plus, merah saat minus) yang otomatis mengikuti setiap transaksi.",
   "publishedAt": "2026-12-21"
 }

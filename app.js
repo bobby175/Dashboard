@@ -11,8 +11,8 @@
  */
 "use strict";
 
-const APP_VERSION = "3.5.0";
-const APK_FILENAME = "Catalyst-v3.5.0-release.apk";
+const APP_VERSION = "3.5.1";
+const APK_FILENAME = "Catalyst-v3.5.1-release.apk";
 const APK_SIZE_LABEL = "~38,6 MB";
 function apkDownloadUrl() {
   return (typeof window !== "undefined" && window.CATALYST_APK_URL && String(window.CATALYST_APK_URL).trim())
@@ -329,6 +329,14 @@ function fmtCryptoTickerPrice(n) {
   return "Rp " + v.toFixed(5).replace(".", ",");
 }
 function fmtRp(n) { return state.hide ? "Rp ••••••" : fmtRpRaw(n); }
+function formatMonthlyAssetGrowth(net) {
+  if (state.hide) return { text: "••••", cls: "" };
+  const v = Number(net);
+  const rounded = Number.isFinite(v) ? Math.round(v) : 0;
+  if (rounded > 0) return { text: `▲ +${fmtRpRaw(rounded)}`, cls: "pos" };
+  if (rounded < 0) return { text: `▼ -${fmtRpRaw(Math.abs(rounded))}`, cls: "neg" };
+  return { text: fmtRpRaw(0), cls: "" };
+}
 function shortRp(n) {
   const a = Math.abs(n);
   if (a >= 1e9) return (n / 1e9).toFixed(1).replace(".", ",") + "M";
@@ -1770,6 +1778,13 @@ function renderHome() {
   document.getElementById("kpiBalance").textContent = fmtRp(totalBalance());
   document.getElementById("kpiIncome").textContent = fmtRp(totals.income);
   document.getElementById("kpiExpense").textContent = fmtRp(totals.expense);
+  const growthEl = document.getElementById("kpiGrowth");
+  if (growthEl) {
+    const g = formatMonthlyAssetGrowth(totals.net);
+    growthEl.textContent = g.text;
+    growthEl.classList.toggle("pos", g.cls === "pos");
+    growthEl.classList.toggle("neg", g.cls === "neg");
+  }
   renderHeroStreak();
   for (const id of ["hideBtn", "sideHideBtn"]) {
     const btn = document.getElementById(id);
@@ -7492,7 +7507,7 @@ function downloadSettlementCsv() {
   const sum = settlementSummary();
   const lines = [
     ["Laporan Bulanan", monthLabel(state.month)],
-    ["Saldo Total", fmtRpRaw(sum.balance)],
+    ["Total Aset", fmtRpRaw(sum.balance)],
     ["Pemasukan", fmtRpRaw(sum.income)],
     ["Pengeluaran", fmtRpRaw(sum.expense)],
     ["Selisih", fmtRpRaw(sum.net)],
@@ -7597,7 +7612,7 @@ function downloadSettlementPdf() {
 
   drawMotif();
   ensureSpace(55);
-  summaryCard(margin, y, "Saldo Total", fmtRpRaw(sum.balance), [201, 54, 122]);
+  summaryCard(margin, y, "Total Aset", fmtRpRaw(sum.balance), [201, 54, 122]);
   summaryCard(margin + 94, y, "Pemasukan", fmtRpRaw(sum.income), [16, 185, 129]);
   y += 30;
   summaryCard(margin, y, "Pengeluaran", fmtRpRaw(sum.expense), [244, 63, 94]);
