@@ -834,26 +834,49 @@
                     <div class="hero-brand">
                         <div>
                             <div class="hero-greet">💼 Mode Bisnis</div>
-                            <div class="hero-date" id="bizConnBadge">Mode Lokal</div>
+                            <button class="biz-conn-trigger" id="bizConnBadge" type="button" data-action="open-biz-link-cfg" title="Klik untuk ganti koneksi Sheet Utama / Custom">
+                                <span id="bizConnLabel">Mode Lokal</span>
+                                <span class="biz-conn-chev" aria-hidden="true">▾</span>
+                            </button>
                         </div>
                     </div>
                     <div class="hero-actions">
+                        <button class="hero-btn hero-btn-bare" type="button" data-action="toggle-hide" aria-label="Sembunyikan nominal" title="Sembunyikan nominal">
+                            <svg class="ico"><use href="#i-eye"/></svg>
+                        </button>
+                        <button class="hero-btn hero-btn-bare" type="button" data-action="refresh" aria-label="Sinkronkan" title="Sinkronkan">
+                            <svg class="ico"><use href="#i-refresh"/></svg>
+                        </button>
                         <button class="hero-btn hero-btn-bare" type="button" data-goto="settings" aria-label="Pengaturan Bisnis" title="Pengaturan Bisnis">
                             <svg class="ico"><use href="#i-gear"/></svg>
                         </button>
                     </div>
                 </div>
-                <div class="hero-label">Laba Bersih Bulan Ini</div>
+                <div class="biz-hero-top-row">
+                    <div class="hero-label" id="bizMonthTitle" style="margin:0">Laba Bersih Bulan Ini</div>
+                    <div class="month-switch">
+                        <button class="hero-btn hero-btn-bare" type="button" data-biz-month="-1" aria-label="Bulan sebelumnya"><svg class="ico"><use href="#i-back"/></svg></button>
+                        <span class="month-label" id="bizMonthLabel"></span>
+                        <button class="hero-btn hero-btn-bare" type="button" data-biz-month="1" aria-label="Bulan berikutnya"><svg class="ico"><use href="#i-next"/></svg></button>
+                    </div>
+                </div>
                 <div class="hero-balance" id="bizNetProfit">Rp 0</div>
+                <div class="biz-margin-pill" id="bizMarginSub"></div>
                 <div class="hero-pills">
                     <div class="pill">
                         <div class="pill-top"><span class="pill-label">Omzet</span><svg class="ico pill-ico-mini in"><use href="#i-up"/></svg></div>
                         <div class="pill-val" id="bizRevenue">Rp 0</div>
+                        <div class="pill-sub" id="bizRevSub">Bulan ini</div>
                     </div>
                     <div class="pill">
                         <div class="pill-top"><span class="pill-label">Biaya Usaha</span><svg class="ico pill-ico-mini out"><use href="#i-down"/></svg></div>
                         <div class="pill-val" id="bizExpense">Rp 0</div>
+                        <div class="pill-sub" id="bizExpSub">Bulan ini</div>
                     </div>
+                </div>
+                <div class="env-tab-bar biz-tab-bar" role="tablist" aria-label="Menu Bisnis">
+                    <button class="env-tab-btn active" type="button" data-biz-tab="tx">🧾 Kas &amp; Transaksi</button>
+                    <button class="env-tab-btn" type="button" data-biz-tab="report">📊 Laporan</button>
                 </div>
             </header>
             <div class="page-body" id="businessBody"></div>

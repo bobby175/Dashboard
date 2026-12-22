@@ -51,11 +51,14 @@ const POCKET_HEADERS = ['ID', 'Bank', 'NamaKantong', 'Tipe', 'Ikon', 'BungaPA', 
 const DEPOSIT_SHEET = 'Deposito';
 const DEPOSIT_HEADERS = ['ID', 'Bank', 'Judul', 'RekeningSumber', 'Pokok', 'BungaPA', 'PajakPersen', 'TenorHari', 'TenorLabel', 'TglMulai', 'JatuhTempo', 'ModeRollover', 'Status', 'TotalBungaBersih', 'UpdatedAt'];
 
+const BUSINESS_SHEET = 'TransaksiBisnis';
+const BUSINESS_HEADERS = ['ID', 'Tanggal', 'Jam', 'Jenis', 'Kategori', 'Deskripsi', 'Pihak', 'Jumlah', 'AkunKas', 'Sumber', 'UpdatedAt'];
+
 const STREAK_NO_SPEND_PROP = 'STREAK_NO_SPEND_DATES';
 const ACCOUNT_PREFS_PROP = 'ACCOUNT_LAYOUT_PREFS';
 const DEFAULT_MONEY_ORDER = ['debt', 'vault', 'crypto', 'budget', 'goal', 'recurring', 'envelope'];
 
-const CATALYST_API_VERSION = 11;
+const CATALYST_API_VERSION = 12;
 
 function doGet(e) {
   return jsonResponse({ ok: true, apiVersion: CATALYST_API_VERSION, message: 'Catalyst API is running' });
@@ -132,6 +135,7 @@ function doPost(e) {
         crypto: safeReadList(listCrypto, 'crypto', warnings),
         bankPockets: safeReadList(listPockets, 'bankPockets', warnings),
         bankDeposits: safeReadList(listDeposits, 'bankDeposits', warnings),
+        businessTransactions: safeReadList(listBusinessTransactions, 'businessTransactions', warnings),
         noSpendCheckIns: safeReadList(listStreakNoSpendDates, 'noSpendCheckIns', warnings),
         accountPrefs: safeReadAccountPrefs(warnings),
         warnings: warnings
@@ -250,6 +254,18 @@ function doPost(e) {
     if (action === 'depositList') {
       return jsonResponse({ ok: true, bankDeposits: listDeposits() });
     }
+    if (action === 'businessUpsert') {
+      return handleBusinessUpsert(body);
+    }
+    if (action === 'businessBatchUpsert') {
+      return handleBusinessBatchUpsert(body);
+    }
+    if (action === 'businessDelete') {
+      return handleBusinessDelete(body);
+    }
+    if (action === 'businessList') {
+      return jsonResponse({ ok: true, apiVersion: CATALYST_API_VERSION, businessTransactions: listBusinessTransactions() });
+    }
     if (action === 'streakNoSpendToggle') {
       return handleStreakNoSpendToggle(body);
     }
@@ -330,6 +346,7 @@ function clearSheetDataRows(ss, sheetName) {
 function handleResetAllData(body) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const includeReception = body.includeReception === true;
+  const includeBusiness = body.includeBusiness === true;
   const resetAccountPrefs = body.resetAccountPrefs === true;
 
   const cleared = {
@@ -343,7 +360,8 @@ function handleResetAllData(body) {
     bankPockets: clearSheetDataRows(ss, POCKET_SHEET),
     bankDeposits: clearSheetDataRows(ss, DEPOSIT_SHEET),
     envelopes: includeReception ? clearSheetDataRows(ss, ENVELOPE_SHEET) : 0,
-    gifts: includeReception ? clearSheetDataRows(ss, GIFT_SHEET) : 0
+    gifts: includeReception ? clearSheetDataRows(ss, GIFT_SHEET) : 0,
+    businessTransactions: includeBusiness ? clearSheetDataRows(ss, BUSINESS_SHEET) : 0
   };
 
   const props = PropertiesService.getScriptProperties();
@@ -1421,6 +1439,86 @@ function listDeposits() {
   }).filter(function (x) { return x.id && x.bankName && x.title; });
 }
 
+// ---------------- Mode Bisnis (TransaksiBisnis - terpisah dari keuangan pribadi) ----------------
+
+function normalizeBusinessJenis(raw) {
+  var s = String(raw || '').trim().toUpperCase();
+  if (s === 'PENJUALAN' || s === 'OMZET' || s === 'PENDAPATAN' || s === 'PEMASUKAN') return 'PENJUALAN';
+  if (s === 'MODAL' || s === 'CAPITAL') return 'MODAL';
+  if (s === 'PRIVE' || s === 'DIVIDEN' || s === 'DRAWING') return 'PRIVE';
+  return 'BIAYA';
+}
+
+function getOrCreateBusinessSheet() {
+  return ensureReceptionSheet(BUSINESS_SHEET, BUSINESS_HEADERS, ['B:C']);
+}
+
+function businessTxRowOf(b) {
+  return [
+    String(b.id || '').trim(),
+    asIsoDate(b.tanggal) || formatDate(new Date()),
+    String(b.jam || '').trim(),
+    normalizeBusinessJenis(b.jenis),
+    String(b.kategori || '').trim(),
+    String(b.deskripsi || '').trim(),
+    String(b.pihak || '').trim(),
+    Number(b.jumlah) || 0,
+    String(b.akunKas || 'Kas Tunai Toko').trim() || 'Kas Tunai Toko',
+    String(b.sumber || 'manual').trim() || 'manual',
+    formatDateTime(new Date())
+  ];
+}
+
+function handleBusinessUpsert(body) {
+  const b = body.businessTransaction || body.transaction;
+  if (!b || !b.id) return jsonResponse({ ok: false, error: 'Missing businessTransaction.id' });
+  const sheet = getOrCreateBusinessSheet();
+  upsertReceptionRowById(sheet, b.id, businessTxRowOf(b), BUSINESS_HEADERS.length);
+  return jsonResponse({ ok: true, apiVersion: CATALYST_API_VERSION, id: b.id });
+}
+
+function handleBusinessBatchUpsert(body) {
+  const sheet = getOrCreateBusinessSheet();
+  const count = batchUpsertReceptionRows(
+    sheet,
+    body.businessTransactions || [],
+    businessTxRowOf,
+    BUSINESS_HEADERS.length
+  );
+  return jsonResponse({ ok: true, apiVersion: CATALYST_API_VERSION, count: count });
+}
+
+function handleBusinessDelete(body) {
+  const id = String(body.id || '').trim();
+  if (!id) return jsonResponse({ ok: false, error: 'Missing id' });
+  deleteReceptionRowById(getOrCreateBusinessSheet(), id);
+  return jsonResponse({ ok: true, apiVersion: CATALYST_API_VERSION, id: id });
+}
+
+function listBusinessTransactions() {
+  const sheet = getOrCreateBusinessSheet();
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return [];
+  const colCount = Math.max(sheet.getLastColumn(), BUSINESS_HEADERS.length);
+  const all = sheet.getRange(1, 1, lastRow, colCount).getValues();
+  const idx = buildHeaderIndexMap(all[0], BUSINESS_HEADERS);
+  return all.slice(1).map(function (r) {
+    var jamRaw = cellByHeader(r, idx, 'Jam', 2);
+    return {
+      id: String(cellByHeader(r, idx, 'ID', 0) || '').trim(),
+      tanggal: asIsoDate(cellByHeader(r, idx, 'Tanggal', 1)),
+      jam: jamRaw ? formatTime(jamRaw) : '',
+      jenis: normalizeBusinessJenis(cellByHeader(r, idx, 'Jenis', 3)),
+      kategori: String(cellByHeader(r, idx, 'Kategori', 4) || '').trim(),
+      deskripsi: String(cellByHeader(r, idx, 'Deskripsi', 5) || '').trim(),
+      pihak: String(cellByHeader(r, idx, 'Pihak', 6) || '').trim(),
+      jumlah: parseSheetNumber(cellByHeader(r, idx, 'Jumlah', 7)),
+      akunKas: String(cellByHeader(r, idx, 'AkunKas', 8) || 'Kas Tunai Toko').trim() || 'Kas Tunai Toko',
+      sumber: String(cellByHeader(r, idx, 'Sumber', 9) || 'manual').trim() || 'manual'
+    };
+  }).filter(function (x) { return x.id && x.jumlah > 0; });
+}
+
 function getSpreadsheet() {
   const props = PropertiesService.getScriptProperties();
   var rawId = String(props.getProperty('SHEET_ID') || '').trim();
@@ -1481,6 +1579,7 @@ function handlePushAllData(body) {
     crypto: batchUpsertSheetRows(getOrCreateCryptoSheet(), body.crypto || [], cryptoRowOf, CRYPTO_HEADERS.length, 1),
     bankPockets: batchUpsertSheetRows(getOrCreatePocketSheet(), body.bankPockets || [], pocketRowOf, POCKET_HEADERS.length, 1),
     bankDeposits: batchUpsertSheetRows(getOrCreateDepositSheet(), body.bankDeposits || [], depositRowOf, DEPOSIT_HEADERS.length, 1),
+    businessTransactions: batchUpsertSheetRows(getOrCreateBusinessSheet(), body.businessTransactions || [], businessTxRowOf, BUSINESS_HEADERS.length, 1),
     noSpendCheckIns: Array.isArray(body.noSpendCheckIns) ? mergeStreakNoSpendDates(body.noSpendCheckIns).length : listStreakNoSpendDates().length
   };
   var savedAccountPrefs = body.accountPrefs ? saveAccountPrefs(body.accountPrefs, false) : readAccountPrefs();

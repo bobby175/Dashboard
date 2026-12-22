@@ -1,7 +1,7 @@
 {
-  "versionCode": 17,
-  "versionName": "3.7.0",
-  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.7.0-release.apk",
-  "releaseNotes": "Pembaruan v3.7.0: ikon hide/refresh & pertumbuhan saldo transparan tanpa kontainer, kartu Pemasukan/Pengeluaran lebih elegan, Penyesuaian Saldo di semua dompet, filter tampil/sembunyikan kartu Money, akses Amplop Resepsi lewat Money, serta Mode Bisnis (link Gabung/Custom) di Pengaturan.",
-  "publishedAt": "2026-12-22"
+  "versionCode": 18,
+  "versionName": "3.8.0",
+  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.8.0-release.apk",
+  "releaseNotes": "Pembaruan v3.8.0: pop-up Penyesuaian Saldo lebih luwes & modern, Mode Bisnis kini aktif penuh dengan Kas & Transaksi Usaha (Penjualan, Biaya/HPP, Modal, Prive) serta Laporan Laba Rugi bulanan (PDF/CSV), dan status koneksi Sheet di bawah judul Mode Bisnis dapat diklik langsung untuk ganti Utama / Custom.",
+  "publishedAt": "2026-12-23"
 }
