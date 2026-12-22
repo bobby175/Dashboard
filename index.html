@@ -313,7 +313,7 @@
                 <button class="side-link" type="button" data-tab="stats"><svg class="ico"><use href="#i-chart"/></svg><span>Statistik</span><kbd>3</kbd></button>
                 <button class="side-link" type="button" data-tab="money"><svg class="ico"><use href="#i-wallet"/></svg><span>Money</span><kbd>4</kbd></button>
                 <button class="side-link" type="button" data-tab="crypto"><svg class="ico"><use href="#i-coin"/></svg><span>Crypto</span><kbd>5</kbd></button>
-                <button class="side-link" type="button" data-tab="envelopes"><svg class="ico"><use href="#i-gift"/></svg><span>Resepsi</span><kbd>6</kbd></button>
+                <button class="side-link hidden" type="button" data-tab="business"><svg class="ico"><use href="#i-wallet"/></svg><span>Bisnis</span><kbd>6</kbd></button>
                 <button class="side-link" type="button" data-tab="settings"><svg class="ico"><use href="#i-gear"/></svg><span>Pengaturan</span><kbd>7</kbd></button>
             </nav>
             <div class="side-quick" id="sideQuickGroup">
@@ -323,7 +323,6 @@
                 <button class="side-quick-btn" type="button" data-add="Pengeluaran">🛍️ Pengeluaran</button>
                 <button class="side-quick-btn" type="button" data-add="Pemasukan">💰 Pemasukan</button>
                 <button class="side-quick-btn" type="button" data-add="transfer">🔁 Pindah saldo</button>
-                <button class="side-quick-btn" type="button" data-add="envelope">💌 Catat Amplop</button>
             </div>
             <div class="side-foot">
                 <div class="side-status" id="sideStatus" aria-live="polite"></div>
@@ -378,20 +377,20 @@
                 </div>
                 <div class="hero-pills">
                     <div class="pill">
-                        <span class="pill-ico in"><svg class="ico"><use href="#i-up"/></svg></span>
-                        <div>
-                            <div class="pill-label">Pemasukan</div>
-                            <div class="pill-val" id="kpiIncome">—</div>
-                            <div class="pill-mom" id="kpiIncomeMom">Bulan ini</div>
+                        <div class="pill-top">
+                            <span class="pill-label">Pemasukan</span>
+                            <svg class="ico pill-ico-mini in"><use href="#i-up"/></svg>
                         </div>
+                        <div class="pill-val" id="kpiIncome">—</div>
+                        <div class="pill-mom" id="kpiIncomeMom">Bulan ini</div>
                     </div>
                     <div class="pill">
-                        <span class="pill-ico out"><svg class="ico"><use href="#i-down"/></svg></span>
-                        <div>
-                            <div class="pill-label">Pengeluaran</div>
-                            <div class="pill-val" id="kpiExpense">—</div>
-                            <div class="pill-mom" id="kpiExpenseMom">Bulan ini</div>
+                        <div class="pill-top">
+                            <span class="pill-label">Pengeluaran</span>
+                            <svg class="ico pill-ico-mini out"><use href="#i-down"/></svg>
                         </div>
+                        <div class="pill-val" id="kpiExpense">—</div>
+                        <div class="pill-mom" id="kpiExpenseMom">Bulan ini</div>
                     </div>
                 </div>
                 <div class="hero-ticker hidden" id="heroTicker" data-goto="crypto" role="button" tabindex="0" aria-label="Buka Portofolio Crypto"></div>
@@ -620,8 +619,9 @@
                 <span class="sparkle s2" aria-hidden="true">✦</span>
                 <div class="hero-title-row">
                     <h1>👛 Money</h1>
-                    <button class="hero-btn hero-btn-bare" type="button" data-action="money-order" title="Atur tata letak &amp; urutan menu Money" aria-label="Atur Tata Letak Money">
-                        <svg class="ico"><use href="#i-gear"/></svg>
+                    <button class="hero-btn hero-btn-bare" id="moneyFilterBtn" type="button" data-action="money-order" title="Filter &amp; atur urutan menu Money" aria-label="Filter &amp; Atur Tata Letak Money">
+                        <svg class="ico"><use href="#i-tune"/></svg>
+                        <span class="env-sort-dot hidden" id="moneyFilterDot" aria-hidden="true"></span>
                     </button>
                 </div>
                 <p class="hero-sub">Kelola hutang &amp; cicilan, budget bulanan, goal tabungan, dan jadwal rutin.</p>
@@ -762,6 +762,9 @@
                         </div>
                     </div>
                     <div class="hero-actions">
+                        <button class="hero-btn" id="envBackMoneyBtn" type="button" data-goto="money" aria-label="Kembali ke Money" title="Kembali ke Money">
+                            <svg class="ico"><use href="#i-back"/></svg>
+                        </button>
                         <button class="hero-btn" id="envScanBtn" type="button" data-action="scan-book" aria-label="Scan Buku Lama" title="Scan Buku Lama (AI)">
                             <svg class="ico"><use href="#i-camera"/></svg>
                         </button>
@@ -773,6 +776,9 @@
                         </button>
                         <button class="hero-btn" id="envPdfBtn" type="button" data-env-export="pdf" aria-label="Unduh PDF" title="Unduh Rekap PDF">
                             <svg class="ico"><use href="#i-download"/></svg>
+                        </button>
+                        <button class="hero-btn" id="envCfgBtn" type="button" data-action="open-env-link-cfg" aria-label="Link Sheet Resepsi" title="Atur Link Spreadsheet Resepsi">
+                            <svg class="ico"><use href="#i-gear"/></svg>
                         </button>
                     </div>
                 </div>
@@ -819,6 +825,40 @@
             </div>
         </section>
 
+        <!-- BUSINESS -->
+        <section class="page hidden" id="page-business" data-page="business">
+            <header class="hero">
+                <span class="sparkle s1" aria-hidden="true">✦</span>
+                <span class="sparkle s2" aria-hidden="true">✦</span>
+                <div class="hero-top">
+                    <div class="hero-brand">
+                        <div>
+                            <div class="hero-greet">💼 Mode Bisnis</div>
+                            <div class="hero-date" id="bizConnBadge">Mode Lokal</div>
+                        </div>
+                    </div>
+                    <div class="hero-actions">
+                        <button class="hero-btn hero-btn-bare" type="button" data-goto="settings" aria-label="Pengaturan Bisnis" title="Pengaturan Bisnis">
+                            <svg class="ico"><use href="#i-gear"/></svg>
+                        </button>
+                    </div>
+                </div>
+                <div class="hero-label">Laba Bersih Bulan Ini</div>
+                <div class="hero-balance" id="bizNetProfit">Rp 0</div>
+                <div class="hero-pills">
+                    <div class="pill">
+                        <div class="pill-top"><span class="pill-label">Omzet</span><svg class="ico pill-ico-mini in"><use href="#i-up"/></svg></div>
+                        <div class="pill-val" id="bizRevenue">Rp 0</div>
+                    </div>
+                    <div class="pill">
+                        <div class="pill-top"><span class="pill-label">Biaya Usaha</span><svg class="ico pill-ico-mini out"><use href="#i-down"/></svg></div>
+                        <div class="pill-val" id="bizExpense">Rp 0</div>
+                    </div>
+                </div>
+            </header>
+            <div class="page-body" id="businessBody"></div>
+        </section>
+
         <!-- SETTINGS -->
         <section class="page hidden" id="page-settings" data-page="settings">
             <header class="hero hero-sm">
@@ -829,7 +869,7 @@
                     <div class="mode-pill" id="settingsModePill" data-active="finance" role="group" aria-label="Pilih mode pengaturan">
                         <span class="mode-pill-thumb" aria-hidden="true"></span>
                         <button class="mode-pill-btn active" type="button" data-mode-pill="finance">💰 Keuangan</button>
-                        <button class="mode-pill-btn" type="button" data-mode-pill="reception">💌 Resepsi</button>
+                        <button class="mode-pill-btn" type="button" data-mode-pill="business">💼 Bisnis</button>
                     </div>
                 </div>
                 <p class="hero-sub" id="settingsSub">Atur tampilan &amp; koneksi web.</p>
@@ -841,7 +881,7 @@
         <nav class="bottom-nav" aria-label="Navigasi utama">
             <button class="nav-tab active" type="button" data-tab="home"><svg class="ico"><use href="#i-home"/></svg><span>Home</span></button>
             <button class="nav-tab" type="button" data-tab="stats"><svg class="ico"><use href="#i-chart"/></svg><span>Statistik</span></button>
-            <button class="nav-tab hidden" type="button" data-tab="envelopes"><svg class="ico"><use href="#i-gift"/></svg><span>Resepsi</span></button>
+            <button class="nav-tab hidden" type="button" data-tab="business"><svg class="ico"><use href="#i-wallet"/></svg><span>Bisnis</span></button>
             <button class="fab" type="button" id="fabAdd" aria-label="Tambah transaksi"><svg class="ico"><use href="#i-plus"/></svg></button>
             <button class="nav-tab" type="button" data-tab="money"><svg class="ico"><use href="#i-wallet"/></svg><span>Money</span></button>
             <button class="nav-tab" type="button" data-tab="settings"><svg class="ico"><use href="#i-gear"/></svg><span>Pengaturan</span></button>

@@ -11,8 +11,8 @@
  */
 "use strict";
 
-const APP_VERSION = "3.6.1";
-const APK_FILENAME = "Catalyst-v3.6.1-release.apk";
+const APP_VERSION = "3.7.0";
+const APK_FILENAME = "Catalyst-v3.7.0-release.apk";
 const APK_SIZE_LABEL = "~38,7 MB";
 function apkDownloadUrl() {
   return (typeof window !== "undefined" && window.CATALYST_APK_URL && String(window.CATALYST_APK_URL).trim())
@@ -29,6 +29,7 @@ const LS_KEY = "ck_dashboard_config_v1";
 const LS_HIDE = "ck_dashboard_hide";
 const LS_ACCOUNT_ORDER = "ck_dashboard_account_order";
 const LS_MONEY_ORDER = "ck_dashboard_money_order_v1";
+const LS_MONEY_HIDDEN = "ck_dashboard_money_hidden_v1";
 const LS_ADDED_ACCOUNTS = "ck_dashboard_added_accounts_v1";
 const LS_ACCOUNT_PREFS_AT = "ck_dashboard_account_prefs_at_v1";
 const LS_ACCOUNT_PREFS_DIRTY = "ck_dashboard_account_prefs_dirty_v1";
@@ -40,6 +41,8 @@ const LS_INSTALL_DISMISS = "ck_dashboard_install_dismissed";
 const LS_STATS_PREFS = "ck_dashboard_stats_prefs_v1";
 const LS_RECEPTION_MODE = "ck_dashboard_reception_mode";
 const LS_ENVELOPE_CFG = "ck_dashboard_envelope_cfg";
+const LS_BUSINESS_MODE = "ck_dashboard_business_mode";
+const LS_BUSINESS_CFG = "ck_dashboard_business_cfg";
 const LS_GEMINI_KEY = "ck_dashboard_gemini_key";
 const LS_NO_SPEND = "ck_dashboard_no_spend_v1";
 const LS_NO_SPEND_PENDING = "ck_dashboard_no_spend_pending_v1";
@@ -77,6 +80,14 @@ function saveNoSpendPending(map) {
 function loadEnvelopeCfg() {
   try {
     const raw = JSON.parse(localStorage.getItem(LS_ENVELOPE_CFG) || "null");
+    if (raw && raw.url && raw.secret) return { url: String(raw.url).trim(), secret: String(raw.secret).trim() };
+  } catch (e) { /* abaikan */ }
+  return null;
+}
+
+function loadBusinessCfg() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LS_BUSINESS_CFG) || "null");
     if (raw && raw.url && raw.secret) return { url: String(raw.url).trim(), secret: String(raw.secret).trim() };
   } catch (e) { /* abaikan */ }
   return null;
@@ -150,6 +161,7 @@ const CATEGORY_STYLES = {
   Lainnya: { emoji: "✨", c: "#A04FD6", bg: "#F3E8FF" },
   Transfer: { emoji: "🔁", c: "#8E5BD8", bg: "#EFE4FF" },
   "Saldo Awal": { emoji: "🏦", c: "#059669", bg: "#D1FAE5" },
+  "Penyesuaian Saldo": { emoji: "⚖️", c: "#0284C7", bg: "#E0F2FE" },
   Hutang: { emoji: "🤝", c: "#E11D48", bg: "#FFE4E6" },
   Piutang: { emoji: "🤝", c: "#047857", bg: "#D1FAE5" },
 };
@@ -213,8 +225,10 @@ const state = {
   statsCatType: "EXPENSE",
   statsSelectedDay: null,
   statsPrefs: loadStatsPrefs(),
-  receptionMode: localStorage.getItem(LS_RECEPTION_MODE) === "1",
+  receptionMode: false,
   envCfg: loadEnvelopeCfg(),
+  businessMode: localStorage.getItem(LS_BUSINESS_MODE) === "1",
+  bizCfg: loadBusinessCfg(),
   geminiKey: loadGeminiKey(),
   home: { tipe: null, akun: null, q: "", sort: "newest" },
   hist: { tipe: null, akun: null, q: "", sort: "newest" },
@@ -399,7 +413,10 @@ function sameText(a, b) { return String(a || "").trim().toLowerCase() === String
 function extractTags(text) { return [...new Set((String(text || "").match(/#[\p{L}\p{N}_-]+/gu) || []).map((t) => t.slice(1)))]; }
 
 function isTransfer(t) { return (t.kategori || "").toLowerCase() === "transfer"; }
-function isInitialBalance(t) { return (t.kategori || "").toLowerCase() === "saldo awal"; }
+function isInitialBalance(t) {
+  const cat = (t.kategori || "").toLowerCase();
+  return cat === "saldo awal" || cat === "penyesuaian saldo";
+}
 function isFlowExcluded(t) { return isTransfer(t) || isInitialBalance(t); }
 function isIncome(t) { return (t.tipe || "").toLowerCase() === "pemasukan"; }
 function isExpense(t) { return (t.tipe || "").toLowerCase() === "pengeluaran"; }
@@ -550,16 +567,54 @@ function saveMoneyOrder(order, { sync = true } = {}) {
   if (sync) markAccountPrefsDirtyAndPush();
   return next;
 }
+function normalizeMoneyHidden(raw) {
+  const valid = new Set(DEFAULT_MONEY_ORDER);
+  const seen = new Set();
+  const out = [];
+  (Array.isArray(raw) ? raw : []).forEach((item) => {
+    const id = String(item || "").trim().toLowerCase();
+    if (!id || !valid.has(id) || seen.has(id)) return;
+    seen.add(id);
+    out.push(id);
+  });
+  if (out.length >= DEFAULT_MONEY_ORDER.length) out.pop();
+  return out;
+}
+function savedMoneyHidden() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LS_MONEY_HIDDEN) || "[]");
+    return normalizeMoneyHidden(raw);
+  } catch (e) {
+    return [];
+  }
+}
+function saveMoneyHidden(hidden, { sync = true } = {}) {
+  const next = normalizeMoneyHidden(hidden);
+  try { localStorage.setItem(LS_MONEY_HIDDEN, JSON.stringify(next)); } catch (e) { /* abaikan */ }
+  if (sync) markAccountPrefsDirtyAndPush();
+  return next;
+}
+function saveMoneyLayout(order, hidden, { sync = true } = {}) {
+  const nextOrder = saveMoneyOrder(order, { sync: false });
+  const nextHidden = saveMoneyHidden(hidden, { sync: false });
+  if (sync) markAccountPrefsDirtyAndPush();
+  return { order: nextOrder, hidden: nextHidden };
+}
 function applyMoneyOrderToDom() {
   const grid = document.getElementById("moneyGrid");
   if (!grid) return;
   const order = effectiveMoneyOrder();
-  const budgetIdx = order.indexOf("budget");
-  const goalIdx = order.indexOf("goal");
+  const hiddenSet = new Set(savedMoneyHidden());
+  const dot = document.getElementById("moneyFilterDot");
+  if (dot) dot.classList.toggle("hidden", hiddenSet.size === 0);
+  const visibleOrder = order.filter((id) => !hiddenSet.has(id));
+  const budgetIdx = visibleOrder.indexOf("budget");
+  const goalIdx = visibleOrder.indexOf("goal");
   const pairAdjacent = budgetIdx >= 0 && goalIdx >= 0 && Math.abs(budgetIdx - goalIdx) === 1;
   order.forEach((id) => {
     const sec = grid.querySelector(`[data-money-sec="${id}"]`);
     if (!sec) return;
+    sec.classList.toggle("hidden", hiddenSet.has(id));
     if (id === "budget" || id === "goal") {
       sec.classList.toggle("span-2", !pairAdjacent);
     }
@@ -574,6 +629,7 @@ function currentAccountPrefsPayload() {
     addedAccounts: loadAddedAccounts(),
     customAccountGroups: {},
     moneyOrder: effectiveMoneyOrder(),
+    hiddenMoneySections: savedMoneyHidden(),
     updatedAt: at,
   };
 }
@@ -592,6 +648,7 @@ function pushAccountPrefsToCloud(force = false) {
   accountPrefsSyncInFlight = true;
   const payload = currentAccountPrefsPayload();
   const curMoneyOrder = effectiveMoneyOrder();
+  const curHidden = savedMoneyHidden();
   const hasCustomMoneyOrder = savedMoneyOrder().length > 0 && JSON.stringify(curMoneyOrder) !== JSON.stringify(DEFAULT_MONEY_ORDER);
   api.accountPrefsSync(payload, force)
     .then((res) => {
@@ -600,8 +657,9 @@ function pushAccountPrefsToCloud(force = false) {
         const moneyPersisted = respVer >= 9 ||
           (Array.isArray(res.accountPrefs.moneyOrder) && res.accountPrefs.moneyOrder.length > 0) ||
           !hasCustomMoneyOrder;
+        const hiddenPersisted = respVer >= 11 || curHidden.length === 0;
         try {
-          if (moneyPersisted) {
+          if (moneyPersisted && hiddenPersisted) {
             localStorage.removeItem(LS_ACCOUNT_PREFS_DIRTY);
             localStorage.setItem(LS_ACCOUNT_PREFS_AT, String(Number(res.accountPrefs.updatedAt) || payload.updatedAt));
             localStorage.setItem(LS_ACCOUNT_PREFS_SYNCED_URL, state.url);
@@ -609,7 +667,7 @@ function pushAccountPrefsToCloud(force = false) {
         } catch (e) { /* abaikan */ }
       }
     })
-    .catch(() => { /* jika offline / Code.gs belum v8-v9, akan otomatis retry saat sync berikutnya */ })
+    .catch(() => { /* jika offline / Code.gs belum v8-v11, akan otomatis retry saat sync berikutnya */ })
     .finally(() => { accountPrefsSyncInFlight = false; });
 }
 function reconcileCloudAccountPrefs(cloud, apiVersion) {
@@ -619,33 +677,42 @@ function reconcileCloudAccountPrefs(cloud, apiVersion) {
   const cloudMoneyOrder = Array.isArray(cloud.moneyOrder) && cloud.moneyOrder.length > 0
     ? normalizeMoneyOrder(cloud.moneyOrder)
     : [];
+  const cloudHiddenMoney = Array.isArray(cloud.hiddenMoneySections)
+    ? normalizeMoneyHidden(cloud.hiddenMoneySections)
+    : [];
   const cloudAt = Number(cloud.updatedAt) || 0;
   const localDirty = localStorage.getItem(LS_ACCOUNT_PREFS_DIRTY) === "1";
   const localAt = Number(localStorage.getItem(LS_ACCOUNT_PREFS_AT) || 0);
   const alreadySynced = localStorage.getItem(LS_ACCOUNT_PREFS_SYNCED_URL) === state.url;
   const curMoneySaved = savedMoneyOrder();
+  const curHiddenSaved = savedMoneyHidden();
   const hasCustomLocalMoney = curMoneySaved.length > 0 && JSON.stringify(curMoneySaved) !== JSON.stringify(DEFAULT_MONEY_ORDER);
-  const cloudEmpty = cloudAt <= 0 && cloudOrder.length === 0 && cloudAdded.length === 0 && cloudMoneyOrder.length === 0;
+  const cloudEmpty = cloudAt <= 0 && cloudOrder.length === 0 && cloudAdded.length === 0 && cloudMoneyOrder.length === 0 && cloudHiddenMoney.length === 0;
   const localHasCustomMoneyNotOnCloud = apiVersion >= 9 && cloudMoneyOrder.length === 0 && hasCustomLocalMoney;
+  const localHasHiddenNotOnCloud = apiVersion >= 11 && cloudHiddenMoney.length === 0 && curHiddenSaved.length > 0;
 
   if (
     localDirty ||
     localHasCustomMoneyNotOnCloud ||
-    (cloudEmpty && !alreadySynced && (savedAccountOrder().length > 0 || loadAddedAccounts().length > 0 || curMoneySaved.length > 0)) ||
+    localHasHiddenNotOnCloud ||
+    (cloudEmpty && !alreadySynced && (savedAccountOrder().length > 0 || loadAddedAccounts().length > 0 || curMoneySaved.length > 0 || curHiddenSaved.length > 0)) ||
     (localAt > cloudAt && localAt > 0)
   ) {
-    if (apiVersion >= 8) pushAccountPrefsToCloud(localDirty || localHasCustomMoneyNotOnCloud);
+    if (apiVersion >= 8) pushAccountPrefsToCloud(localDirty || localHasCustomMoneyNotOnCloud || localHasHiddenNotOnCloud);
     return;
   }
-  if (cloudOrder.length > 0 || cloudAdded.length > 0 || cloudMoneyOrder.length > 0) {
+  if (cloudOrder.length > 0 || cloudAdded.length > 0 || cloudMoneyOrder.length > 0 || Array.isArray(cloud.hiddenMoneySections)) {
     if (cloudOrder.length > 0 || cloudAdded.length > 0) {
       saveAddedAccounts(cloudAdded, { sync: false });
       if (cloudOrder.length > 0) saveAccountOrder(cloudOrder, { sync: false });
     }
     if (cloudMoneyOrder.length > 0) {
       saveMoneyOrder(cloudMoneyOrder, { sync: false });
-      applyMoneyOrderToDom();
     }
+    if (apiVersion >= 11 && Array.isArray(cloud.hiddenMoneySections)) {
+      saveMoneyHidden(cloudHiddenMoney, { sync: false });
+    }
+    applyMoneyOrderToDom();
     try {
       localStorage.removeItem(LS_ACCOUNT_PREFS_DIRTY);
       if (cloudAt > 0) localStorage.setItem(LS_ACCOUNT_PREFS_AT, String(cloudAt));
@@ -1403,6 +1470,7 @@ function renderPage(page) {
     if (Date.now() - state.cryptoLastFetch > 90000) fetchCryptoMarketQuotes().catch(() => {});
   }
   else if (page === "envelopes") renderEnvelopes();
+  else if (page === "business") renderBusiness();
   else if (page === "settings") renderSettings();
   document.querySelectorAll("[data-month-label]").forEach((el) => { el.textContent = monthLabel(state.month); });
 }
@@ -2195,6 +2263,9 @@ function openWalletSheet(initialAccount = null) {
                       <button class="btn btn-soft" type="button" data-ws-add="${esc(it.name)}">➕ Catat</button>
                       <button class="btn btn-ghost" type="button" data-ws-hist="${esc(it.name)}">🧾 Riwayat</button>
                     </div>
+                    <button class="btn btn-ghost btn-block btn-sm" style="margin-top:8px" type="button" data-ws-adjust="${esc(it.name)}">
+                      ⚖️ Sesuaikan Saldo ${esc(it.name)}
+                    </button>
                     ${(it.group === "DIGITAL_BANK" || it.group === "BANK" || it.vMeta) ? `
                       <button class="btn btn-soft btn-block btn-sm" style="margin-top:8px" type="button" data-ws-vault="${esc(it.name)}">
                         🏦 ${it.vMeta ? `Kelola Kantong & Deposito (${esc(vaultBadgeText(it.vMeta))})` : `Atur Kantong & Deposito ${esc(it.name)}`} ›
@@ -2249,6 +2320,9 @@ function openWalletSheet(initialAccount = null) {
     body.querySelectorAll("[data-ws-hist]").forEach((b) => b.addEventListener("click", () => {
       openHistoryForAccount(b.dataset.wsHist);
     }));
+    body.querySelectorAll("[data-ws-adjust]").forEach((b) => b.addEventListener("click", () => {
+      openAdjustBalanceSheet(b.dataset.wsAdjust);
+    }));
     body.querySelectorAll("[data-ws-vault]").forEach((b) => b.addEventListener("click", () => {
       openBankVaultSheet(b.dataset.wsVault);
     }));
@@ -2258,6 +2332,132 @@ function openWalletSheet(initialAccount = null) {
   };
 
   openSheet("Akun Penyimpanan Dana 💳", "<div></div>", renderSheetContent);
+}
+
+function openAdjustBalanceSheet(accountName) {
+  const cleanName = String(accountName || "Tunai").trim() || "Tunai";
+  const currentBal = cleanName.includes(" · ")
+    ? (Number(accountBalances()[cleanName]) || 0)
+    : (Number(rolledAccountBalances()[cleanName]) || Number(accountBalances()[cleanName]) || 0);
+  let isNeg = currentBal < 0;
+  const initDigits = Math.abs(Math.round(currentBal)) === 0
+    ? ""
+    : String(Math.abs(Math.round(currentBal))).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+
+  const html = `
+    <form class="form" id="adjustBalForm" novalidate>
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
+        ${accountLogoHtml(cleanName, 36, { seamless: true })}
+        <div>
+          <b style="display:block;font-size:15px">${esc(cleanName)}</b>
+          <span style="font-size:12px;color:var(--muted);font-weight:700">Saldo tercatat: ${esc(fmtRpRaw(currentBal))}</span>
+        </div>
+      </div>
+      <label class="field">
+        <span class="field-label">Saldo aktual sekarang</span>
+        <div class="setup-bal-input-wrap">
+          <span id="adjPrefix">${isNeg ? "-Rp" : "Rp"}</span>
+          <input type="text" inputmode="numeric" id="adjAmount" value="${esc(initDigits)}" placeholder="0" autocomplete="off" />
+          <button type="button" class="btn btn-ghost btn-sm" id="adjSignBtn" style="padding:4px 10px;min-height:30px">${isNeg ? "+" : "−"}</button>
+        </div>
+      </label>
+      <div id="adjDiffBox" class="hidden" style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-radius:12px;margin-bottom:12px;font-size:12.5px;font-weight:800">
+        <span>Selisih penyesuaian</span>
+        <b id="adjDiffVal">Rp 0</b>
+      </div>
+      <label class="field">
+        <span class="field-label">Catatan (opsional)</span>
+        <input type="text" id="adjNote" placeholder="Mis. selisih admin / hitung fisik" autocomplete="off" />
+      </label>
+      <p class="setup-field-hint" style="margin-bottom:14px">Dicatat sebagai <b>Penyesuaian Saldo</b> agar tidak memengaruhi grafik Pemasukan/Pengeluaran bulanan.</p>
+      <div class="form-actions">
+        <button type="button" class="btn btn-ghost" data-sheet-close>Batal</button>
+        <button type="submit" class="btn btn-primary" id="adjSaveBtn" style="flex:1">Simpan Penyesuaian</button>
+      </div>
+    </form>`;
+
+  openSheet("Sesuaikan Saldo ⚖️", html, (body) => {
+    const amtEl = body.querySelector("#adjAmount");
+    const prefixEl = body.querySelector("#adjPrefix");
+    const signBtn = body.querySelector("#adjSignBtn");
+    const diffBox = body.querySelector("#adjDiffBox");
+    const diffVal = body.querySelector("#adjDiffVal");
+    const saveBtn = body.querySelector("#adjSaveBtn");
+    const form = body.querySelector("#adjustBalForm");
+
+    const computeTarget = () => {
+      const mag = parseResetBalDigits(amtEl.value);
+      return isNeg ? -mag : mag;
+    };
+    const updateDiff = () => {
+      const target = computeTarget();
+      const diff = target - currentBal;
+      const hasDiff = Math.abs(diff) >= 0.5;
+      saveBtn.disabled = !hasDiff;
+      if (!hasDiff) {
+        diffBox.classList.add("hidden");
+        return;
+      }
+      const up = diff > 0;
+      diffBox.classList.remove("hidden");
+      diffBox.style.background = up ? "var(--income-soft)" : "var(--expense-soft)";
+      diffBox.style.color = up ? "var(--income)" : "var(--expense)";
+      diffVal.textContent = `${up ? "+" : "-"}${fmtRpRaw(Math.abs(diff))}`;
+    };
+
+    signBtn.addEventListener("click", () => {
+      isNeg = !isNeg;
+      prefixEl.textContent = isNeg ? "-Rp" : "Rp";
+      signBtn.textContent = isNeg ? "+" : "−";
+      updateDiff();
+    });
+    amtEl.addEventListener("input", () => {
+      const raw = amtEl.value.trim();
+      if (raw.startsWith("-")) {
+        isNeg = true;
+        prefixEl.textContent = "-Rp";
+        signBtn.textContent = "+";
+      }
+      amtEl.value = formatResetBalDigits(raw);
+      updateDiff();
+    });
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const target = computeTarget();
+      const diff = target - currentBal;
+      if (Math.abs(diff) < 0.5) return;
+      const note = String(body.querySelector("#adjNote").value || "").trim();
+      const nowDt = new Date();
+      const tx = {
+        id: uuid(),
+        tanggal: todayIso(),
+        jam: `${pad2(nowDt.getHours())}:${pad2(nowDt.getMinutes())}`,
+        tipe: diff > 0 ? "Pemasukan" : "Pengeluaran",
+        kategori: "Penyesuaian Saldo",
+        merchant: `Penyesuaian Saldo ${cleanName}`,
+        deskripsi: note || `Penyesuaian dari ${fmtRpRaw(currentBal)} ke ${fmtRpRaw(target)}`,
+        jumlah: Math.abs(diff),
+        sumber: "penyesuaian-saldo",
+        akun: cleanName,
+      };
+      saveBtn.disabled = true;
+      saveBtn.textContent = "Menyimpan...";
+      try {
+        await api.saveTx(tx);
+        state.transactions.unshift(tx);
+        localRev++;
+        saveCache();
+        render();
+        closeSheet();
+        toast(`Saldo ${cleanName} disesuaikan ke ${fmtRpRaw(target)} ✓`);
+      } catch (err) {
+        toast((err && err.message) || "Gagal menyesuaikan saldo.", "error");
+        saveBtn.disabled = false;
+        saveBtn.textContent = "Simpan Penyesuaian";
+      }
+    });
+    updateDiff();
+  });
 }
 
 function openWalletOrderSheet() {
@@ -2989,31 +3189,39 @@ function openStatsConfigSheet() {
 // ---------------- Money: hutang, budget, goal, berulang, crypto, resepsi ----------------
 function openMoneyOrderSheet() {
   let draft = effectiveMoneyOrder().slice();
+  let hiddenDraft = new Set(savedMoneyHidden());
   const isCloud = !!(state.url && !isLocalMode());
   const draw = (body) => {
+    const visCount = draft.filter((id) => !hiddenDraft.has(id)).length;
     body.innerHTML = `
       <div class="sheet-note-box">
         <span>${isCloud ? "☁️" : "💾"}</span>
         <span>${isCloud
-          ? "Tahan lalu geser kartu ke atas atau bawah untuk mengubah urutan, lalu tekan <b>Simpan Urutan</b>. Tata letak tersinkron ke Cloud &amp; tetap terjaga saat install ulang."
-          : "Tahan lalu geser kartu ke atas atau bawah untuk mengubah urutan, lalu tekan <b>Simpan Urutan</b>. Gunakan Cloud Sync atau Backup JSON agar urutan tetap terjaga saat install ulang."}</span>
+          ? "Matikan sakelar untuk menyembunyikan kartu yang tidak dipakai, lalu tahan &amp; geser untuk mengurutkan. Tersinkron ke Cloud."
+          : "Matikan sakelar untuk menyembunyikan kartu yang tidak dipakai, lalu tahan &amp; geser untuk mengurutkan."}</span>
       </div>
-      <div class="field-label" style="margin-top:12px">Tahan &amp; Geser untuk Mengurutkan (${draft.length} kartu)</div>
+      <div class="field-label" style="margin-top:12px">Tampil ${visCount}/${draft.length} Kartu · Tahan &amp; Geser untuk Mengurutkan</div>
       <div id="moneyOrderList" class="money-drag-list">
         ${draft.map((id, idx) => {
           const meta = MONEY_SECTIONS_META[id] || { emoji: "👛", title: id, desc: "" };
+          const isHidden = hiddenDraft.has(id);
+          const disableSwitch = !isHidden && visCount <= 1;
           return `
-            <div class="stats-cfg-row money-drag-row" data-money-drag-id="${id}">
+            <div class="stats-cfg-row money-drag-row${isHidden ? " is-hidden-sec" : ""}" data-money-drag-id="${id}">
               <span class="money-order-rank">${idx + 1}</span>
               <span class="emo" aria-hidden="true">${meta.emoji}</span>
-              <div class="meta"><b>${esc(meta.title)}</b><span>${esc(meta.desc)}</span></div>
+              <div class="meta"><b>${esc(meta.title)}</b><span>${isHidden ? "Disembunyikan" : esc(meta.desc)}</span></div>
+              <label class="switch money-vis-switch" title="Tampilkan atau sembunyikan">
+                <input type="checkbox" data-money-vis="${id}" ${!isHidden ? "checked" : ""} ${disableSwitch ? "disabled" : ""} />
+                <span class="track"></span>
+              </label>
               <span class="money-drag-handle" aria-hidden="true" title="Tahan lalu geser">☰</span>
             </div>`;
         }).join("")}
       </div>
       <div class="form-actions" style="margin-top:14px">
         <button class="btn btn-ghost" type="button" id="moneyOrderReset">↺ Default</button>
-        <button class="btn btn-primary" type="button" id="moneyOrderSave">Simpan Urutan ✓</button>
+        <button class="btn btn-primary" type="button" id="moneyOrderSave">Simpan ✓</button>
       </div>`;
 
     const listEl = body.querySelector("#moneyOrderList");
@@ -3026,9 +3234,24 @@ function openMoneyOrderSheet() {
       });
     };
 
+    listEl.querySelectorAll("[data-money-vis]").forEach((chk) => {
+      chk.addEventListener("pointerdown", (e) => e.stopPropagation());
+      chk.addEventListener("change", () => {
+        const secId = chk.dataset.moneyVis;
+        if (chk.checked) {
+          hiddenDraft.delete(secId);
+        } else if (draft.filter((id) => !hiddenDraft.has(id)).length > 1) {
+          hiddenDraft.add(secId);
+        }
+        syncRanksAndDraft();
+        draw(body);
+      });
+    });
+
     listEl.querySelectorAll(".money-drag-row").forEach((row) => {
       row.addEventListener("contextmenu", (e) => e.preventDefault());
       row.addEventListener("pointerdown", (startEv) => {
+        if (startEv.target.closest(".money-vis-switch")) return;
         if (startEv.button !== 0 && startEv.pointerType === "mouse") return;
         const pointerId = startEv.pointerId;
         const startY = startEv.clientY;
@@ -3133,17 +3356,19 @@ function openMoneyOrderSheet() {
 
     body.querySelector("#moneyOrderReset").addEventListener("click", () => {
       draft = DEFAULT_MONEY_ORDER.slice();
+      hiddenDraft = new Set();
       draw(body);
     });
     body.querySelector("#moneyOrderSave").addEventListener("click", () => {
       syncRanksAndDraft();
-      saveMoneyOrder(draft, { sync: true });
+      saveMoneyLayout(draft, [...hiddenDraft], { sync: true });
       applyMoneyOrderToDom();
       closeSheet();
-      toast(isCloud ? "Tata letak menu Money disimpan & disinkronkan ✓" : "Tata letak menu Money disimpan ✓");
+      const hNote = hiddenDraft.size > 0 ? ` (${hiddenDraft.size} disembunyikan)` : "";
+      toast(isCloud ? `Filter & tata letak Money disimpan${hNote} & disinkronkan ✓` : `Filter & tata letak Money disimpan${hNote} ✓`);
     });
   };
-  openSheet("Atur Tata Letak Money ⚙️", "<div></div>", draw);
+  openSheet("Filter & Tata Letak Money", "<div></div>", draw);
 }
 
 function renderMoney() {
@@ -3267,7 +3492,8 @@ function openBankVaultSheet(initialBank = "") {
                 ${p.targetAmount > 0 ? `<div class="acct-bar" style="margin-top:8px"><span style="width:${pct}%"></span></div>` : ""}
                 <div class="vault-card-actions">
                   <button type="button" class="btn btn-soft btn-sm" data-vp-transfer="${esc(acc)}">⇄ Pindah</button>
-                  <button type="button" class="btn btn-soft btn-sm" data-vp-claim="${esc(p.id)}">✨ Catat Bunga</button>
+                  <button type="button" class="btn btn-soft btn-sm" data-vp-adjust="${esc(acc)}">⚖️ Saldo</button>
+                  <button type="button" class="btn btn-soft btn-sm" data-vp-claim="${esc(p.id)}">✨ Bunga</button>
                   <button type="button" class="btn btn-ghost btn-sm" data-vp-edit="${esc(p.id)}">✏️ Atur</button>
                 </div>
               </div>`;
@@ -3418,6 +3644,9 @@ function openBankVaultSheet(initialBank = "") {
 
     body.querySelectorAll("[data-vp-transfer]").forEach((b) => b.addEventListener("click", () => {
       openInterPocketTransferForm(bank, b.dataset.vpTransfer);
+    }));
+    body.querySelectorAll("[data-vp-adjust]").forEach((b) => b.addEventListener("click", () => {
+      openAdjustBalanceSheet(b.dataset.vpAdjust);
     }));
     body.querySelectorAll("[data-vp-edit]").forEach((b) => b.addEventListener("click", () => {
       const p = state.bankPockets.find((x) => x.id === b.dataset.vpEdit);
@@ -4066,7 +4295,7 @@ function renderHeroTicker() {
   const el = document.getElementById("heroTicker");
   if (!el) return;
   const items = cryptoTickerItems();
-  if (!items.length || state.receptionMode) {
+  if (!items.length || state.businessMode) {
     el.classList.add("hidden");
     el.innerHTML = "";
     delete el.dataset.tickerSig;
@@ -4850,36 +5079,131 @@ function renderRecurring() {
 
 // ---------------- Amplop Resepsi, Kasih Kado & Mode Resepsi ----------------
 function applyReceptionModeUi() {
-  const on = !!state.receptionMode;
-  document.body.dataset.reception = on ? "1" : "0";
+  const on = !!state.businessMode;
+  document.body.dataset.business = on ? "1" : "0";
+  document.body.dataset.reception = "0";
   const sideAddLabel = document.getElementById("sideAddLabel");
-  if (sideAddLabel) sideAddLabel.textContent = on ? "Catat Resepsi" : "Catat Transaksi";
+  if (sideAddLabel) sideAddLabel.textContent = on ? "Workspace Bisnis" : "Catat Transaksi";
   document.querySelectorAll(".side-link").forEach((b) => {
     const t = b.dataset.tab;
-    const hide = on && (t === "home" || t === "history" || t === "stats" || t === "money" || t === "crypto");
-    b.classList.toggle("hidden", hide);
+    if (t === "business") {
+      b.classList.toggle("hidden", !on);
+    } else if (t === "settings") {
+      b.classList.remove("hidden");
+    } else {
+      b.classList.toggle("hidden", on);
+    }
   });
   const quick = document.getElementById("sideQuickGroup");
-  if (quick) {
-    quick.querySelectorAll("[data-add]").forEach((b) => {
-      b.classList.toggle("hidden", on && b.dataset.add !== "envelope");
-    });
-  }
+  if (quick) quick.classList.toggle("hidden", on);
   document.querySelectorAll(".bottom-nav .nav-tab").forEach((b) => {
     const t = b.dataset.tab;
-    if (t === "envelopes") b.classList.toggle("hidden", !on);
+    if (t === "business") b.classList.toggle("hidden", !on);
     else if (t === "home" || t === "stats" || t === "money") b.classList.toggle("hidden", on);
   });
   const modePill = document.getElementById("settingsModePill");
-  if (modePill) modePill.dataset.active = on ? "reception" : "finance";
+  if (modePill) modePill.dataset.active = on ? "business" : "finance";
   document.querySelectorAll("[data-mode-pill]").forEach((b) => {
-    const active = (b.dataset.modePill === "reception") === on;
+    const active = (b.dataset.modePill === "business") === on;
     b.classList.toggle("active", active);
   });
   const settingsSub = document.getElementById("settingsSub");
-  if (settingsSub) settingsSub.textContent = on ? "Mode Resepsi aktif — Pengaturan khusus Resepsi saja." : "Atur tampilan & koneksi web.";
+  if (settingsSub) settingsSub.textContent = on ? "Mode Bisnis aktif — Atur link sheet (Gabung / Custom)." : "Atur tampilan & koneksi web.";
   const fab = document.getElementById("fabAdd");
-  if (fab) fab.setAttribute("aria-label", on ? "Catat resepsi" : "Tambah transaksi");
+  if (fab) fab.setAttribute("aria-label", on ? "Buka Mode Bisnis" : "Tambah transaksi");
+}
+
+function renderBusiness() {
+  const conn = state.bizCfg && state.bizCfg.url
+    ? "Sheet Khusus Bisnis"
+    : (state.url && !isLocalMode() ? "Gabung · Sheet Utama" : "Mode Lokal");
+  const badgeEl = document.getElementById("bizConnBadge");
+  if (badgeEl) badgeEl.textContent = conn;
+  const body = document.getElementById("businessBody");
+  if (!body) return;
+  body.innerHTML = `
+    <section class="card" style="margin-bottom:14px">
+      <div class="card-head">
+        <div>
+          <h2>Status Koneksi Workspace</h2>
+          <p class="card-sub">${state.bizCfg && state.bizCfg.url
+            ? "Memakai Google Sheet khusus Bisnis (terpisah dari keuangan pribadi)."
+            : (state.url && !isLocalMode()
+                ? "Digabungkan dengan Google Sheet keuangan utama (tab terpisah)."
+                : "Berjalan lokal di browser ini. Hubungkan Google Sheet di Pengaturan.")}</p>
+        </div>
+        <button class="btn btn-soft btn-sm" type="button" data-goto="settings">Atur</button>
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2>Modul Fitur Mode Bisnis</h2>
+          <p class="card-sub">Rekomendasi modul siap dibangun sesuai prioritas usahamu.</p>
+        </div>
+      </div>
+      <div class="biz-roadmap-item"><span class="biz-roadmap-ico">🧾</span><div class="biz-roadmap-meta"><div class="biz-roadmap-head"><b>Kasir Cepat &amp; Transaksi Usaha</b><span class="set-pill-badge active">MVP</span></div><p>Catat penjualan, biaya operasional, dan modal terpisah dari keuangan pribadi.</p></div></div>
+      <div class="biz-roadmap-item"><span class="biz-roadmap-ico">📦</span><div class="biz-roadmap-meta"><div class="biz-roadmap-head"><b>Katalog Produk, Stok &amp; HPP</b><span class="set-pill-badge">Operasional</span></div><p>Hitung otomatis harga pokok, margin per produk, dan peringatan stok menipis.</p></div></div>
+      <div class="biz-roadmap-item"><span class="biz-roadmap-ico">📄</span><div class="biz-roadmap-meta"><div class="biz-roadmap-head"><b>Invoice &amp; Piutang Pelanggan</b><span class="set-pill-badge">Penagihan</span></div><p>Buat tagihan PDF/WhatsApp, pantau status Lunas/DP, dan pengingat jatuh tempo.</p></div></div>
+      <div class="biz-roadmap-item"><span class="biz-roadmap-ico">📊</span><div class="biz-roadmap-meta"><div class="biz-roadmap-head"><b>Laporan Laba Rugi Otomatis</b><span class="set-pill-badge">Laporan</span></div><p>Rekap Omzet, HPP, Operasional, Laba Bersih &amp; ekspor PDF/CSV bulanan.</p></div></div>
+      <div class="biz-roadmap-item"><span class="biz-roadmap-ico">🤝</span><div class="biz-roadmap-meta"><div class="biz-roadmap-head"><b>Supplier, Kasbon &amp; Bagi Hasil</b><span class="set-pill-badge">Lanjutan</span></div><p>Kelola hutang supplier, daftar pelanggan tetap, dan pembagian dividen/prive.</p></div></div>
+    </section>`;
+}
+
+function openReceptionLinkConfigSheet() {
+  const customEnv = !!(state.envCfg && state.envCfg.url && state.envCfg.secret);
+  const local = isLocalMode();
+  let useSep = state.envLinkChoiceCustom !== undefined ? state.envLinkChoiceCustom : customEnv;
+  const draw = (body) => {
+    body.innerHTML = `
+      <label class="switch-row" style="cursor:pointer;gap:10px">
+        <input type="radio" name="envPopupMode" value="same" ${!useSep ? "checked" : ""} style="width:18px;height:18px;flex:none" />
+        <div class="switch-text">
+          <div class="switch-title">${local ? "Simpan Lokal (Browser Ini)" : "Gabungkan dengan Keuangan Utama"}</div>
+          <div class="switch-sub">${local ? "Data amplop &amp; kado tersimpan di browser ini." : "Tab <b>AmplopResepsi</b> &amp; <b>KadoDiberikan</b> terpisah otomatis."}</div>
+        </div>
+      </label>
+      <label class="switch-row" style="cursor:pointer;gap:10px">
+        <input type="radio" name="envPopupMode" value="diff" ${useSep ? "checked" : ""} style="width:18px;height:18px;flex:none" />
+        <div class="switch-text">
+          <div class="switch-title">Custom Spreadsheet Khusus Resepsi</div>
+          <div class="switch-sub">Gunakan URL Apps Script &amp; Google Sheet terpisah.</div>
+        </div>
+      </label>
+      ${useSep ? `
+        <form class="form" id="recInlineCfg" style="margin-top:10px" novalidate>
+          <div class="setup-quick-row" style="margin-bottom:8px">
+            <button type="button" class="btn btn-soft btn-sm" data-action="copy-code-gs">📋 Salin Code.gs</button>
+            <a class="btn btn-ghost btn-sm" href="https://sheets.new" target="_blank" rel="noopener noreferrer">🌐 Sheets Baru</a>
+          </div>
+          <label class="field"><span class="field-label">URL Web App Khusus Resepsi</span>
+            <input type="url" id="recUrl" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(state.envCfg ? state.envCfg.url : "")}" /></label>
+          <label class="field"><span class="field-label">Secret Resepsi (min. 8 karakter)</span>
+            <div class="setup-secret-wrap">
+              <input type="text" id="recSecret" placeholder="secret resepsi" value="${esc(state.envCfg ? state.envCfg.secret : "")}" />
+              <button type="button" class="setup-eye-btn" data-action="gen-rec-secret" title="Acak secret">🎲</button>
+            </div>
+          </label>
+          <div class="form-error" id="recCfgErr" role="alert"></div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary btn-block">Hubungkan &amp; Simpan</button>
+          </div>
+        </form>` : ""}`;
+    body.querySelectorAll('input[name="envPopupMode"]').forEach((r) => {
+      r.addEventListener("change", () => {
+        useSep = r.value === "diff";
+        state.envLinkChoiceCustom = useSep;
+        if (!useSep && state.envCfg) {
+          state.envCfg = null;
+          localStorage.removeItem(LS_ENVELOPE_CFG);
+          toast("Kembali memakai link keuangan utama");
+          loadAll();
+        }
+        draw(body);
+      });
+    });
+  };
+  openSheet("Link Spreadsheet Amplop Resepsi", "<div></div>", draw);
 }
 
 function fmtCompactDate(iso) {
@@ -4957,7 +5281,7 @@ function renderEnvelopes() {
   const custom = !!(state.envCfg && state.envCfg.url && state.envCfg.secret);
 
   const titleEl = document.getElementById("envModeTitle");
-  if (titleEl) titleEl.textContent = state.receptionMode ? "💌 Buku Resepsi" : "💌 Amplop & Kado";
+  if (titleEl) titleEl.textContent = "💌 Amplop & Kado";
   const totalLabelEl = document.getElementById("envTotalLabel");
   if (totalLabelEl) totalLabelEl.textContent = isGiftTab ? "Total Diberikan" : "Total Diterima";
   const totalEl = document.getElementById("envTotal");
@@ -5809,48 +6133,49 @@ function renderSettings() {
       </div>` : ""}
     </section>`;
 
-  if (state.receptionMode) {
-    const useSep = state.envLinkChoiceCustom !== undefined ? state.envLinkChoiceCustom : customEnv;
+  if (state.businessMode) {
+    const customBiz = !!(state.bizCfg && state.bizCfg.url && state.bizCfg.secret);
+    const useSep = state.bizLinkChoiceCustom !== undefined ? state.bizLinkChoiceCustom : customBiz;
     el.innerHTML = `
       <section class="card set-group">
-        <h3>🔗 Link Spreadsheet Resepsi</h3>
+        <h3>💼 Link Spreadsheet Bisnis</h3>
         <label class="switch-row" style="cursor:pointer;gap:10px">
-          <input type="radio" name="recLinkMode" value="same" ${!useSep ? "checked" : ""} style="width:18px;height:18px;flex:none" />
+          <input type="radio" name="bizLinkMode" value="same" ${!useSep ? "checked" : ""} style="width:18px;height:18px;flex:none" />
           <div class="switch-text">
-            <div class="switch-title">${local ? "Simpan Lokal (Browser Ini)" : "Pakai Link Sama (Keuangan Utama)"}</div>
-            <div class="switch-sub">${local ? "Data amplop & kasih kado disimpan langsung di browser." : "Tab <b>AmplopResepsi</b> &amp; <b>KadoDiberikan</b> terpisah otomatis."}</div>
+            <div class="switch-title">${local ? "Simpan Lokal (Browser Ini)" : "Gabungkan (Pakai Link Keuangan Utama)"}</div>
+            <div class="switch-sub">${local ? "Data bisnis tersimpan di browser ini." : "Satu Google Sheet dengan tab khusus Bisnis (terpisah otomatis)."}</div>
           </div>
         </label>
         <label class="switch-row" style="cursor:pointer;gap:10px">
-          <input type="radio" name="recLinkMode" value="diff" ${useSep ? "checked" : ""} style="width:18px;height:18px;flex:none" />
+          <input type="radio" name="bizLinkMode" value="diff" ${useSep ? "checked" : ""} style="width:18px;height:18px;flex:none" />
           <div class="switch-text">
-            <div class="switch-title">Pakai Spreadsheet Khusus Resepsi</div>
-            <div class="switch-sub">Gunakan Apps Script &amp; Google Sheet khusus Resepsi.</div>
+            <div class="switch-title">Custom (Spreadsheet Khusus Bisnis)</div>
+            <div class="switch-sub">Gunakan Apps Script &amp; Google Sheet terpisah khusus Bisnis.</div>
           </div>
         </label>
         ${useSep ? `
-          <form class="form" id="recInlineCfg" style="margin-top:10px" novalidate>
+          <form class="form" id="bizInlineCfg" style="margin-top:10px" novalidate>
             <div class="setup-quick-row" style="margin-bottom:8px">
               <button type="button" class="btn btn-soft btn-sm" data-action="copy-code-gs">📋 Salin Code.gs</button>
               <a class="btn btn-ghost btn-sm" href="https://sheets.new" target="_blank" rel="noopener noreferrer">🌐 Sheets Baru</a>
             </div>
-            <label class="field"><span class="field-label">URL Web App Khusus Resepsi</span>
-              <input type="url" id="recUrl" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(state.envCfg ? state.envCfg.url : "")}" /></label>
-            <label class="field"><span class="field-label">Secret Resepsi (min. 8 karakter)</span>
+            <label class="field"><span class="field-label">URL Web App Khusus Bisnis</span>
+              <input type="url" id="bizUrl" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(state.bizCfg ? state.bizCfg.url : "")}" /></label>
+            <label class="field"><span class="field-label">Secret Bisnis (min. 8 karakter)</span>
               <div class="setup-secret-wrap">
-                <input type="text" id="recSecret" placeholder="secret resepsi" value="${esc(state.envCfg ? state.envCfg.secret : "")}" />
-                <button type="button" class="setup-eye-btn" data-action="gen-rec-secret" title="Acak secret" aria-label="Acak secret">🎲</button>
+                <input type="text" id="bizSecret" placeholder="secret bisnis" value="${esc(state.bizCfg ? state.bizCfg.secret : "")}" />
+                <button type="button" class="setup-eye-btn" data-action="gen-biz-secret" title="Acak secret" aria-label="Acak secret">🎲</button>
               </div>
             </label>
-            <div class="form-error" id="recCfgErr" role="alert"></div>
+            <div class="form-error" id="bizCfgErr" role="alert"></div>
             <div class="form-actions">
               <button type="submit" class="btn btn-primary btn-sm">Hubungkan &amp; Simpan</button>
             </div>
           </form>` : ""}
         <div class="set-row" style="margin-top:6px">
-          <span class="set-ico"><svg class="ico"><use href="#i-gift"/></svg></span>
-          <div class="set-text"><div class="set-title">Buka Buku Resepsi</div><div class="set-sub">${state.envelopes.length} amplop masuk · ${state.gifts.length} kasih kado</div></div>
-          <button class="btn btn-soft btn-sm" type="button" data-goto="envelopes">Buka</button>
+          <span class="set-ico"><svg class="ico"><use href="#i-wallet"/></svg></span>
+          <div class="set-text"><div class="set-title">Buka Workspace Bisnis</div><div class="set-sub">Ringkasan &amp; katalog modul usaha</div></div>
+          <button class="btn btn-soft btn-sm" type="button" data-goto="business">Buka</button>
         </div>
       </section>
 
@@ -5864,7 +6189,7 @@ function renderSettings() {
         <details class="set-acc">
           <summary>
             <span class="set-ico"><svg class="ico"><use href="#i-camera"/></svg></span>
-            <span class="set-text"><span class="set-title" style="display:block">Scan Buku Lama (Gemini AI)</span><span class="set-sub">${state.geminiKey ? "Siap membaca foto buku tamu" : "Isi API Key gratis dari aistudio.google.com"}</span></span>
+            <span class="set-text"><span class="set-title" style="display:block">Gemini AI (Scan Nota &amp; Faktur)</span><span class="set-sub">${state.geminiKey ? "Siap membaca nota &amp; faktur usaha" : "Isi API Key gratis dari aistudio.google.com"}</span></span>
             ${geminiBadge}
           </summary>
           <div class="set-acc-body">
@@ -5883,7 +6208,7 @@ function renderSettings() {
 
       <section class="card set-group">
         <h3>🔗 Sinkronisasi &amp; Data</h3>
-        ${!local || customEnv ? `
+        ${!local || customBiz ? `
         <div class="set-row">
           <span class="set-ico"><svg class="ico"><use href="#i-refresh"/></svg></span>
           <div class="set-text"><div class="set-title">Sinkronkan sekarang</div><div class="set-sub">${state.loadedAt ? "Terakhir: " + esc(new Date(state.loadedAt).toLocaleString("id-ID")) : "Belum tersinkron"}</div></div>
@@ -6439,7 +6764,8 @@ function merchantDatalist() {
 
 // ---------------- Menu tambah (FAB), Scan Struk AI & Suara AI ----------------
 function openAddMenu() {
-  if (state.receptionMode) return state.envTab === "out" ? openGiftForm() : openEnvelopeForm();
+  if (state.businessMode) return goTo("business");
+  if (state.page === "envelopes") return state.envTab === "out" ? openGiftForm() : openEnvelopeForm();
   openSheet("Tambah apa hari ini? ✨", `
     <div class="action-list">
       <button class="action-row" type="button" data-add="scan"><span class="emo" style="--cbg:#E0F2FE" aria-hidden="true">📷</span><div><b>Scan Struk / Bukti Transfer AI</b><span>Kamera langsung, unggah gambar, tempel foto, atau teks</span></div></button>
@@ -8157,13 +8483,13 @@ function handleKeyboardShortcut(e) {
   const t = e.target;
   if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
   const k = e.key.toLowerCase();
-  const pages = state.receptionMode ? ["envelopes", "settings"] : ["home", "history", "stats", "money", "crypto", "envelopes", "settings"];
+  const pages = state.businessMode ? ["business", "settings"] : ["home", "history", "stats", "money", "crypto", "envelopes", "settings"];
   if (k === "n") { e.preventDefault(); openAddMenu(); }
   else if (k === "r") { e.preventDefault(); loadAll(); }
   else if (k === "f") { e.preventDefault(); toggleFullscreen(); }
   else if (k === "/") {
     e.preventDefault();
-    if (state.receptionMode || state.page === "envelopes") {
+    if (state.page === "envelopes") {
       if (state.page !== "envelopes") goTo("envelopes");
       setTimeout(() => {
         const input = document.getElementById("envSearch");
@@ -8290,8 +8616,12 @@ function exportBackupJson() {
       addedAccounts: loadAddedAccounts(),
       accountOrder: normalizedAccountOrder(),
       moneyOrder: effectiveMoneyOrder(),
+      hiddenMoneySections: savedMoneyHidden(),
       useLocalDatabase: isLocalMode(),
-      receptionModeEnabled: !!state.receptionMode,
+      receptionModeEnabled: false,
+      businessModeEnabled: !!state.businessMode,
+      businessWebhookUrl: state.bizCfg ? state.bizCfg.url : "",
+      businessWebhookSecret: state.bizCfg ? state.bizCfg.secret : "",
       envelopeWebhookUrl: state.envCfg ? state.envCfg.url : "",
       envelopeWebhookSecret: state.envCfg ? state.envCfg.secret : "",
       noSpendCheckIns: loadNoSpendDates(),
@@ -8342,7 +8672,18 @@ function restoreBackupPayloadWeb(obj) {
   }
   if (Array.isArray(s.moneyOrder) && s.moneyOrder.length > 0) {
     saveMoneyOrder(s.moneyOrder, { sync: false });
-    applyMoneyOrderToDom();
+  }
+  if (Array.isArray(s.hiddenMoneySections)) {
+    saveMoneyHidden(s.hiddenMoneySections, { sync: false });
+  }
+  applyMoneyOrderToDom();
+  if (s.businessModeEnabled !== undefined) {
+    state.businessMode = !!s.businessModeEnabled;
+    localStorage.setItem(LS_BUSINESS_MODE, state.businessMode ? "1" : "0");
+  }
+  if (s.businessWebhookUrl && s.businessWebhookSecret) {
+    state.bizCfg = { url: normalizeScriptUrl(s.businessWebhookUrl), secret: String(s.businessWebhookSecret).trim() };
+    localStorage.setItem(LS_BUSINESS_CFG, JSON.stringify(state.bizCfg));
   }
   if (Array.isArray(s.noSpendCheckIns)) {
     saveNoSpendDates(s.noSpendCheckIns);
@@ -8640,8 +8981,12 @@ function disconnect() {
   localStorage.removeItem(LS_CACHE);
   localStorage.removeItem(LS_ENVELOPE_CFG);
   localStorage.removeItem(LS_RECEPTION_MODE);
+  localStorage.removeItem(LS_BUSINESS_MODE);
+  localStorage.removeItem(LS_BUSINESS_CFG);
+  localStorage.removeItem(LS_MONEY_HIDDEN);
   Object.assign(state, {
     url: "", secret: "", localMode: false, telegram: null, envCfg: null, receptionMode: false,
+    businessMode: false, bizCfg: null,
     transactions: [], envelopes: [], gifts: [], crypto: [], bankPockets: [], bankDeposits: [],
     envTab: "in", envSort: "newest", envReplyFilter: "all", envSearch: "",
     budgets: [], goals: [], recurring: [], debts: [], debtPayments: [], loadedAt: 0,
@@ -8725,12 +9070,12 @@ function handleFile(file) {
 }
 
 // ---------------- Navigasi ----------------
-const PAGES = ["home", "history", "stats", "money", "crypto", "envelopes", "settings"];
+const PAGES = ["home", "history", "stats", "money", "crypto", "envelopes", "business", "settings"];
 function defaultPage() {
-  return state.receptionMode ? "envelopes" : "home";
+  return state.businessMode ? "business" : "home";
 }
 function isPageAllowed(page) {
-  return state.receptionMode ? (page === "envelopes" || page === "settings") : PAGES.includes(page);
+  return state.businessMode ? (page === "business" || page === "settings") : (PAGES.includes(page) && page !== "business");
 }
 function pageFromHash() {
   const h = (location.hash || "").replace("#", "");
@@ -8750,7 +9095,7 @@ function goTo(page, { replace = false } = {}) {
 function showPage(page) {
   state.page = page;
   document.querySelectorAll(".page").forEach((p) => p.classList.toggle("hidden", p.dataset.page !== page));
-  const tab = page === "history" ? "home" : (page === "envelopes" && !state.receptionMode ? "money" : page);
+  const tab = page === "history" ? "home" : (page === "envelopes" ? "money" : page);
   document.querySelectorAll(".nav-tab").forEach((b) => {
     b.classList.toggle("active", b.dataset.tab === tab);
     if (b.dataset.tab === tab) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
@@ -9225,12 +9570,12 @@ function bindEvents() {
     const d = el.dataset;
     if (d.sheetClose !== undefined) return closeSheet();
     if (d.modePill) {
-      const next = d.modePill === "reception";
-      if (state.receptionMode !== next) {
-        state.receptionMode = next;
-        localStorage.setItem(LS_RECEPTION_MODE, next ? "1" : "0");
+      const next = d.modePill === "business";
+      if (state.businessMode !== next) {
+        state.businessMode = next;
+        localStorage.setItem(LS_BUSINESS_MODE, next ? "1" : "0");
         renderSettings();
-        toast(next ? "Mode Resepsi diaktifkan 💌" : "Kembali ke Mode Keuangan");
+        toast(next ? "Mode Bisnis diaktifkan 💼" : "Kembali ke Mode Keuangan");
       }
       return;
     }
@@ -9348,6 +9693,12 @@ function bindEvents() {
         return goTo("history");
       }
       case "copy-code-gs": return copyCodeGs(el);
+      case "open-env-link-cfg": return openReceptionLinkConfigSheet();
+      case "gen-biz-secret": {
+        const inp = document.getElementById("bizSecret");
+        if (inp) inp.value = generateSimpleSecret();
+        return;
+      }
       case "gen-rec-secret": {
         const inp = document.getElementById("recSecret");
         if (inp) inp.value = generateSimpleSecret();
@@ -9381,6 +9732,16 @@ function bindEvents() {
 
   document.addEventListener("change", (e) => {
     const t = e.target;
+    if (t.name === "bizLinkMode") {
+      const diff = t.value === "diff";
+      state.bizLinkChoiceCustom = diff;
+      if (!diff && state.bizCfg) {
+        state.bizCfg = null;
+        localStorage.removeItem(LS_BUSINESS_CFG);
+        toast("Digabungkan dengan link keuangan utama");
+      }
+      return renderSettings();
+    }
     if (t.name === "recLinkMode") {
       const diff = t.value === "diff";
       state.envLinkChoiceCustom = diff;
@@ -9415,7 +9776,26 @@ function bindEvents() {
 
   document.addEventListener("submit", async (e) => {
     const form = e.target;
-    if (form.id === "recInlineCfg") {
+    if (form.id === "bizInlineCfg") {
+      e.preventDefault();
+      const url = normalizeScriptUrl(document.getElementById("bizUrl").value);
+      const secret = (document.getElementById("bizSecret").value || "").trim();
+      const errEl = document.getElementById("bizCfgErr");
+      const btn = form.querySelector("button[type=submit]");
+      if (errEl) errEl.textContent = "";
+      try {
+        await withBusy(btn, "Menghubungkan...", async () => {
+          await bootstrapAndVerifyScript(url, secret);
+        });
+        state.bizCfg = { url, secret };
+        state.bizLinkChoiceCustom = true;
+        localStorage.setItem(LS_BUSINESS_CFG, JSON.stringify(state.bizCfg));
+        toast("Link khusus Bisnis tersimpan & terhubung ✓");
+        renderSettings();
+      } catch (err) {
+        if (errEl) errEl.textContent = (err && err.message) || "Gagal menghubungkan link bisnis.";
+      }
+    } else if (form.id === "recInlineCfg") {
       e.preventDefault();
       const url = normalizeScriptUrl(document.getElementById("recUrl").value);
       const secret = (document.getElementById("recSecret").value || "").trim();
@@ -9430,7 +9810,8 @@ function bindEvents() {
         state.envLinkChoiceCustom = true;
         localStorage.setItem(LS_ENVELOPE_CFG, JSON.stringify(state.envCfg));
         toast("Link khusus resepsi tersimpan & terhubung 🔗");
-        renderSettings();
+        if (sheetOpen) closeSheet();
+        if (state.page === "settings") renderSettings();
         loadAll();
       } catch (err) {
         if (errEl) errEl.textContent = (err && err.message) || "Gagal menghubungkan link resepsi.";
@@ -9543,7 +9924,7 @@ function init() {
   }, 45000);
   // Perbarui harga crypto berkala (in-place di ticker tanpa memutus animasi scroll)
   setInterval(() => {
-    if (document.hidden || state.receptionMode) return;
+    if (document.hidden || state.businessMode) return;
     if (state.page === "home" || state.page === "crypto" || state.page === "money") {
       fetchCryptoMarketQuotes().catch(() => {});
     }

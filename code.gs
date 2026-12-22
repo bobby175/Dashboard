@@ -55,7 +55,7 @@ const STREAK_NO_SPEND_PROP = 'STREAK_NO_SPEND_DATES';
 const ACCOUNT_PREFS_PROP = 'ACCOUNT_LAYOUT_PREFS';
 const DEFAULT_MONEY_ORDER = ['debt', 'vault', 'crypto', 'budget', 'goal', 'recurring', 'envelope'];
 
-const CATALYST_API_VERSION = 10;
+const CATALYST_API_VERSION = 11;
 
 function doGet(e) {
   return jsonResponse({ ok: true, apiVersion: CATALYST_API_VERSION, message: 'Catalyst API is running' });
@@ -1614,10 +1614,29 @@ function sanitizeMoneyOrder(rawList) {
   return out;
 }
 
+function sanitizeHiddenMoneySections(rawList) {
+  if (!Array.isArray(rawList) || rawList.length === 0) return [];
+  var valid = {};
+  for (var i = 0; i < DEFAULT_MONEY_ORDER.length; i++) valid[DEFAULT_MONEY_ORDER[i]] = true;
+  var seen = {};
+  var out = [];
+  for (var j = 0; j < rawList.length; j++) {
+    var id = String(rawList[j] || '').trim().toLowerCase();
+    if (!id || !valid[id] || seen[id]) continue;
+    seen[id] = true;
+    out.push(id);
+  }
+  // Selalu sisakan minimal 1 kartu Money agar halaman tidak kosong total
+  if (out.length >= DEFAULT_MONEY_ORDER.length) {
+    out.pop();
+  }
+  return out;
+}
+
 function readAccountPrefs() {
   var raw = String(PropertiesService.getScriptProperties().getProperty(ACCOUNT_PREFS_PROP) || '').trim();
   if (!raw) {
-    return { accountOrder: [], addedAccounts: [], customAccountGroups: {}, moneyOrder: [], updatedAt: 0 };
+    return { accountOrder: [], addedAccounts: [], customAccountGroups: {}, moneyOrder: [], hiddenMoneySections: [], updatedAt: 0 };
   }
   try {
     var obj = JSON.parse(raw);
@@ -1626,10 +1645,11 @@ function readAccountPrefs() {
       addedAccounts: sanitizeAccountNameList(obj.addedAccounts),
       customAccountGroups: sanitizeAccountGroupMap(obj.customAccountGroups),
       moneyOrder: sanitizeMoneyOrder(obj.moneyOrder),
+      hiddenMoneySections: sanitizeHiddenMoneySections(obj.hiddenMoneySections),
       updatedAt: Number(obj.updatedAt) || 0
     };
   } catch (e) {
-    return { accountOrder: [], addedAccounts: [], customAccountGroups: {}, moneyOrder: [], updatedAt: 0 };
+    return { accountOrder: [], addedAccounts: [], customAccountGroups: {}, moneyOrder: [], hiddenMoneySections: [], updatedAt: 0 };
   }
 }
 
@@ -1638,7 +1658,7 @@ function safeReadAccountPrefs(warnings) {
     return readAccountPrefs();
   } catch (err) {
     if (warnings) warnings.accountPrefs = String(err);
-    return { accountOrder: [], addedAccounts: [], customAccountGroups: {}, moneyOrder: [], updatedAt: 0 };
+    return { accountOrder: [], addedAccounts: [], customAccountGroups: {}, moneyOrder: [], hiddenMoneySections: [], updatedAt: 0 };
   }
 }
 
@@ -1648,6 +1668,8 @@ function saveAccountPrefs(incoming, forceOverwrite) {
   var incAdded = sanitizeAccountNameList(incoming && incoming.addedAccounts);
   var incGroups = sanitizeAccountGroupMap(incoming && incoming.customAccountGroups);
   var incMoneyOrder = sanitizeMoneyOrder(incoming && incoming.moneyOrder);
+  var hasHiddenField = !!(incoming && Array.isArray(incoming.hiddenMoneySections));
+  var incHidden = hasHiddenField ? sanitizeHiddenMoneySections(incoming.hiddenMoneySections) : current.hiddenMoneySections;
   var incAt = Number(incoming && incoming.updatedAt) || Date.now();
 
   if (!forceOverwrite && current.updatedAt > 0 && incAt < current.updatedAt) {
@@ -1659,6 +1681,7 @@ function saveAccountPrefs(incoming, forceOverwrite) {
     customAccountGroups: (incoming && incoming.customAccountGroups && typeof incoming.customAccountGroups === 'object')
       ? incGroups : current.customAccountGroups,
     moneyOrder: incMoneyOrder.length > 0 ? incMoneyOrder : current.moneyOrder,
+    hiddenMoneySections: incHidden,
     updatedAt: Math.max(incAt, current.updatedAt)
   };
   PropertiesService.getScriptProperties().setProperty(ACCOUNT_PREFS_PROP, JSON.stringify(next));
@@ -1671,6 +1694,7 @@ function handleAccountPrefsSync(body) {
     addedAccounts: body.addedAccounts,
     customAccountGroups: body.customAccountGroups,
     moneyOrder: body.moneyOrder,
+    hiddenMoneySections: body.hiddenMoneySections,
     updatedAt: body.updatedAt
   };
   var saved = saveAccountPrefs(prefs, !!body.force);
