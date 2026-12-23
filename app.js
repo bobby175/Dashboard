@@ -2140,24 +2140,32 @@ function renderAccounts() {
 
   el.innerHTML = shown.map((name) => {
     const val = Number(map[name]) || 0;
-    const ratio = val > 0 && totalPos > 0 ? clamp((val / totalPos) * 100, 3, 100) : 0;
-    const vBadge = vaultBadgeText(vaultMap[name.toLowerCase()]);
+    const ratio = val > 0 && totalPos > 0 ? clamp((val / totalPos) * 100, 6, 100) : 0;
+    const vMeta = vaultMap[name.toLowerCase()];
+    const vBadge = vaultBadgeText(vMeta);
+    const isKrom = /^krom\b/i.test(name.trim());
+    const isVaultPrimary = (vMeta && Number(vMeta.pocketCount) >= 3) || isKrom;
     const theme = window.CatalystCatalog && window.CatalystCatalog.cardTheme
       ? window.CatalystCatalog.cardTheme(name)
       : { mode: "tinted", start: "", end: "" };
-    const cardCls = `acct acct-${theme.mode}`;
-    const cardVars = `${acctVars(name)};--card-s:${theme.start};--card-e:${theme.end}`;
+    const cardMode = isVaultPrimary ? "primary" : (theme.mode === "solid-white" ? "white" : "soft");
+    const cardCls = `acct acct-${cardMode}`;
+    const pStart = isKrom ? "#6A4FE0" : (theme.start || "");
+    const pEnd = isKrom ? "#421C94" : (theme.end || "");
+    const cardVars = `${acctVars(name)};--card-s:${pStart};--card-e:${pEnd}`;
     return `
       <button class="${cardCls}" style="${cardVars}" type="button" data-open-wallet="${esc(name)}">
         <div class="acct-main">
-          ${accountLogoHtml(name, 36, { seamless: true })}
+          ${accountLogoHtml(name, 32, { seamless: isVaultPrimary })}
           <div class="acct-info">
             <div class="acct-name">${esc(name)}</div>
-            <div class="acct-val ${val < 0 ? "neg" : ""}">${esc(fmtRp(val))}</div>
             ${vBadge ? `<div class="acct-vault-tag">🏦 ${esc(vBadge)}</div>` : ""}
           </div>
         </div>
-        <div class="acct-bar"><span style="width:${ratio.toFixed(1)}%"></span></div>
+        <div class="acct-bottom">
+          <div class="acct-val ${val < 0 ? "neg" : ""}">${esc(fmtRp(val))}</div>
+          <div class="acct-bar"><span style="width:${ratio.toFixed(1)}%"></span></div>
+        </div>
       </button>`;
   }).join("");
 }
