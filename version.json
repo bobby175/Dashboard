@@ -1,7 +1,7 @@
 {
-  "versionCode": 20,
-  "versionName": "3.8.2",
-  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.8.2-release.apk",
-  "releaseNotes": "Pembaruan v3.8.2: tampilan Dompet & Akun kini lebih ringkas sehingga menampilkan 3 kartu atau lebih secara bersamaan di layar (dengan ukuran nominal adaptif agar saldo ratusan juta tetap utuh).",
+  "versionCode": 21,
+  "versionName": "3.8.3",
+  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.8.3-release.apk",
+  "releaseNotes": "Pembaruan v3.8.3: kartu Dompet & Akun ultra-compact (tinggi 78dp, tampil 3+ kartu) dengan nama bank di sebelah logo yang otomatis mengecil untuk nama bank panjang serta jarak logo dan nominal lebih rapat.",
   "publishedAt": "2026-12-24"
 }

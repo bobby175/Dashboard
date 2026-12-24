@@ -630,7 +630,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--p
 .pill-link-btn:hover { opacity: 0.9; transform: translateY(-1px); }
 
 .acct {
-    position: relative; flex: none; width: clamp(104px, calc((100% - 22px) / 3.12), 132px); min-height: 104px; border-radius: 15px; padding: 9px 10px;
+    position: relative; flex: none; width: clamp(106px, calc((100% - 22px) / 3.12), 128px); min-height: 78px; height: 78px; border-radius: 14px; padding: 7px 9px;
     background: var(--surface); border: 1px solid var(--line); color: var(--text);
     box-shadow: var(--shadow-sm); scroll-snap-align: start; cursor: pointer; text-align: left;
     overflow: hidden; display: flex; flex-direction: column; justify-content: space-between;
@@ -658,8 +658,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--p
     background: linear-gradient(180deg, var(--surface) 0%, var(--surface-2) 100%);
     border-color: var(--line); color: #fff;
 }
-.acct-main { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; }
-.acct-bottom { display: flex; flex-direction: column; gap: 3px; }
+.acct-main { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.acct-bottom { display: flex; flex-direction: column; gap: 4px; }
 .acct-logo-wrap {
     display: inline-grid; place-items: center; flex: none; overflow: hidden;
     font-weight: 900; line-height: 1;
@@ -675,24 +675,27 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--p
     background: var(--abg); color: var(--ac); font-size: 16px; flex: none;
 }
 [data-theme="dark"] .acct-badge { background: color-mix(in srgb, var(--ac) 26%, transparent); }
-.acct-name { font-size: 11.5px; font-weight: 700; color: #374151; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
+.acct-name { font-size: 11.5px; font-weight: 800; color: #374151; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.15; }
+.acct-name.md { font-size: 10.5px; }
+.acct-name.sm { font-size: 10px; }
+.acct-name.xs { font-size: 9px; }
 [data-theme="dark"] .acct-name,
 .acct.acct-primary .acct-name { color: rgba(255, 255, 255, 0.94); }
-.acct-val { font-size: 12.5px; font-weight: 900; color: #111827; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.acct-val { font-size: 12.5px; font-weight: 900; color: #111827; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.15; font-variant-numeric: tabular-nums; }
 .acct-val.sm { font-size: 11.5px; }
 .acct-val.xs { font-size: 10.5px; }
 [data-theme="dark"] .acct-val,
 .acct.acct-primary .acct-val { color: #fff; }
 .acct-val.neg { color: var(--expense); }
 .acct.acct-primary .acct-val.neg { color: #FECACA; }
-.acct-bar { height: 3px; background: color-mix(in srgb, var(--ac) 16%, transparent); border-radius: 99px; overflow: hidden; margin-top: 2px; }
+.acct-bar { height: 3px; background: color-mix(in srgb, var(--ac) 16%, transparent); border-radius: 99px; overflow: hidden; }
 .acct-bar > span { display: block; height: 100%; border-radius: 99px; background: var(--ac); }
 .acct.acct-primary .acct-bar { background: rgba(255, 255, 255, 0.22); }
 .acct.acct-primary .acct-bar > span { background: rgba(255, 255, 255, 0.88); }
 .acct-vault-tag {
-    display: inline-block; max-width: 68px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    padding: 1px 5px; border-radius: 5px;
-    background: color-mix(in srgb, var(--ac) 14%, transparent); color: var(--ac); font-size: 8.5px; font-weight: 700;
+    display: inline-block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    margin-top: 1px; padding: 0.5px 4px; border-radius: 4px;
+    background: color-mix(in srgb, var(--ac) 14%, transparent); color: var(--ac); font-size: 8px; font-weight: 700; line-height: 1.25;
 }
 .acct.acct-primary .acct-vault-tag {
     background: rgba(255, 255, 255, 0.20); color: rgba(255, 255, 255, 0.95);
