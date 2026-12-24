@@ -1,7 +1,7 @@
 {
-  "versionCode": 22,
-  "versionName": "3.8.3-test",
-  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.8.3-test-release.apk",
-  "releaseNotes": "Build uji coba v3.8.3-test: kartu Dompet & Akun sementara (tinggi 92dp, 3 kartu + intipan kartu ke-4, warna latar solid menyatu dengan logo bank).",
+  "versionCode": 23,
+  "versionName": "3.8.4",
+  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.8.4-release.apk",
+  "releaseNotes": "Pembaruan v3.8.4: rilis resmi kartu Dompet & Akun 3+ kartu solid menyatu dengan logo, serta 13 Widget Layar Utama lengkap untuk semua fitur Catalyst (Total Aset, Catat Cepat AI, Dompet berlogo bank, Api Streak + Hari Hemat 1-klik, Statistik, Kantong Bank & Deposito, Crypto, Budget & Goal, Hutang & Piutang, Transaksi Berulang, Mode Bisnis, Amplop Resepsi, dan Catat Otomatis) dengan ikon khusus & galeri Widget di Pengaturan.",
   "publishedAt": "2026-12-24"
 }
