@@ -706,30 +706,29 @@
 
         <!-- CRYPTO PORTFOLIO -->
         <section class="page hidden" id="page-crypto" data-page="crypto">
-            <header class="hero hero-sm">
-                <span class="sparkle s1" aria-hidden="true">✦</span>
-                <span class="sparkle s2" aria-hidden="true">✦</span>
-                <div class="hero-top">
-                    <div class="hero-brand">
-                        <div>
-                            <div class="hero-greet">🪙 Portofolio &amp; Harga Crypto</div>
-                            <div class="hero-date" id="cryptoSourceSub">CoinGecko · Indodax IDR</div>
-                        </div>
+            <header class="crypto-header">
+                <div class="crypto-header-top">
+                    <div>
+                        <h1 class="crypto-header-title">Crypto</h1>
+                        <div class="crypto-header-sub" id="cryptoSourceSub">CoinGecko · Indodax IDR</div>
                     </div>
-                    <div class="hero-actions" style="display:flex">
-                        <button class="hero-btn" type="button" data-action="refresh-crypto" id="cryptoRefreshBtn" aria-label="Perbarui harga" title="Perbarui harga">
+                    <div class="crypto-header-actions">
+                        <button class="crypto-icon-btn" type="button" data-action="refresh-crypto" id="cryptoRefreshBtn" aria-label="Perbarui harga" title="Perbarui harga">
                             <svg class="ico"><use href="#i-refresh"/></svg>
                         </button>
-                        <button class="hero-btn" type="button" data-action="add-crypto" aria-label="Tambah Aset Crypto" title="Tambah Aset Crypto">
+                        <button class="crypto-icon-btn primary" type="button" data-action="add-crypto" aria-label="Tambah Aset Crypto" title="Tambah Aset Crypto">
                             <svg class="ico"><use href="#i-plus"/></svg>
                         </button>
                     </div>
                 </div>
-                <div class="hero-label">Total Nilai Portofolio</div>
-                <div class="hero-balance" id="cryptoTotalIdr">—</div>
-                <div class="env-hero-badges">
-                    <span class="env-pill-badge" id="cryptoPnlBadge">PnL: —</span>
-                    <span class="env-pill-badge" id="cryptoCountBadge">0 aset dimiliki</span>
+                <div class="crypto-portfolio-summary">
+                    <div class="crypto-portfolio-label">Nilai Portofolio</div>
+                    <div class="crypto-portfolio-val" id="cryptoTotalIdr">—</div>
+                    <div class="crypto-portfolio-meta">
+                        <span class="crypto-pnl-inline" id="cryptoPnlBadge">PnL: —</span>
+                        <span class="crypto-meta-dot" aria-hidden="true">·</span>
+                        <span class="crypto-count-inline" id="cryptoCountBadge">0 aset</span>
+                    </div>
                 </div>
             </header>
             <div class="page-body">
@@ -741,8 +740,8 @@
                     <button class="btn btn-primary btn-sm" type="button" data-action="add-crypto"><svg class="ico"><use href="#i-plus"/></svg>Aset</button>
                 </div>
                 <div id="cryptoHoldingsList" class="crypto-list"></div>
-                <div class="block-head" style="margin-top:16px">
-                    <h2>📈 Harga Pasar Populer (IDR)</h2>
+                <div class="block-head" style="margin-top:18px">
+                    <h2>Harga Pasar (IDR)</h2>
                     <span class="card-sub" id="cryptoRateLabel"></span>
                 </div>
                 <div id="cryptoMarketList" class="crypto-list"></div>

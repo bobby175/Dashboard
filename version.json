@@ -1,7 +1,7 @@
 {
-  "versionCode": 23,
-  "versionName": "3.8.4",
-  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.8.4-release.apk",
-  "releaseNotes": "Pembaruan v3.8.4: rilis resmi kartu Dompet & Akun 3+ kartu solid menyatu dengan logo, serta 13 Widget Layar Utama lengkap untuk semua fitur Catalyst (Total Aset, Catat Cepat AI, Dompet berlogo bank, Api Streak + Hari Hemat 1-klik, Statistik, Kantong Bank & Deposito, Crypto, Budget & Goal, Hutang & Piutang, Transaksi Berulang, Mode Bisnis, Amplop Resepsi, dan Catat Otomatis) dengan ikon khusus & galeri Widget di Pengaturan.",
+  "versionCode": 24,
+  "versionName": "3.8.5",
+  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.8.5-release.apk",
+  "releaseNotes": "Pembaruan v3.8.5: (1) Custom kategori baru lewat tombol + dengan logo vektor otomatis dari Gemini AI yang tersimpan permanen di Cloud agar tidak digenerate ulang, (2) Penyesuaian saldo langsung untuk setiap kantong di Kantong Bank & Deposito, (3) Tampilan menu Crypto lebih bersih profesional dengan grafik interaktif yang bisa digeser untuk melihat harga & jam persis saat naik/turun, dan (4) Redesign UI Kunci Aplikasi (PIN & Biometrik) yang lebih rapi dan adaptif.",
   "publishedAt": "2026-12-24"
 }

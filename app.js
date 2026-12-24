@@ -11,8 +11,8 @@
  */
 "use strict";
 
-const APP_VERSION = "3.8.4";
-const APK_FILENAME = "Catalyst-v3.8.4-release.apk";
+const APP_VERSION = "3.8.5";
+const APK_FILENAME = "Catalyst-v3.8.5-release.apk";
 const APK_SIZE_LABEL = "~37,2 MB";
 function apkDownloadUrl() {
   return (typeof window !== "undefined" && window.CATALYST_APK_URL && String(window.CATALYST_APK_URL).trim())
@@ -30,6 +30,7 @@ const LS_HIDE = "ck_dashboard_hide";
 const LS_ACCOUNT_ORDER = "ck_dashboard_account_order";
 const LS_MONEY_ORDER = "ck_dashboard_money_order_v1";
 const LS_MONEY_HIDDEN = "ck_dashboard_money_hidden_v1";
+const LS_CUSTOM_CATEGORIES = "ck_dashboard_custom_categories_v1";
 const LS_ADDED_ACCOUNTS = "ck_dashboard_added_accounts_v1";
 const LS_ACCOUNT_PREFS_AT = "ck_dashboard_account_prefs_at_v1";
 const LS_ACCOUNT_PREFS_DIRTY = "ck_dashboard_account_prefs_dirty_v1";
@@ -426,9 +427,333 @@ function isFlowExcluded(t) { return isTransfer(t) || isInitialBalance(t); }
 function isIncome(t) { return (t.tipe || "").toLowerCase() === "pemasukan"; }
 function isExpense(t) { return (t.tipe || "").toLowerCase() === "pengeluaran"; }
 
+const CUSTOM_CAT_PALETTE = [
+  { tint: "#7C3AED", bg: "#EDE9FE" },
+  { tint: "#DB2777", bg: "#FCE7F3" },
+  { tint: "#EA580C", bg: "#FFEDD5" },
+  { tint: "#059669", bg: "#D1FAE5" },
+  { tint: "#2563EB", bg: "#DBEAFE" },
+  { tint: "#0891B2", bg: "#CFFAFE" },
+  { tint: "#CA8A04", bg: "#FEF9C3" },
+  { tint: "#E11D48", bg: "#FFE4E6" },
+  { tint: "#4F46E5", bg: "#E0E7FF" },
+];
+
+function isSafeSvgPathWeb(d) {
+  const s = String(d || "").trim();
+  if (s.length < 4 || s.length > 900) return false;
+  if (!/^[Mm]/.test(s)) return false;
+  return /^[MmLlHhVvCcSsQqTtAaZz0-9.,+\-\s]+$/.test(s);
+}
+function normalizeHexColorWeb(v, fallback) {
+  const s = String(v || "").trim();
+  return /^#[0-9A-Fa-f]{6}$/.test(s) ? s.toUpperCase() : fallback;
+}
+function sanitizeCustomCategoryWeb(item) {
+  if (!item || typeof item !== "object") return null;
+  const name = String(item.name || "").trim().slice(0, 32);
+  if (!name) return null;
+  const rawSvg = String(item.svgPath || "").trim();
+  return {
+    name,
+    iconKey: String(item.iconKey || "category").trim().toLowerCase().slice(0, 32) || "category",
+    svgPath: isSafeSvgPathWeb(rawSvg) ? rawSvg : "",
+    emoji: String(item.emoji || "✨").trim().slice(0, 8) || "✨",
+    tintHex: normalizeHexColorWeb(item.tintHex, "#7C3AED"),
+    bgHex: normalizeHexColorWeb(item.bgHex, "#EDE9FE"),
+    updatedAt: Number(item.updatedAt) || 0,
+  };
+}
+function normalizeCustomCategoriesWeb(list) {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const raw of list) {
+    const clean = sanitizeCustomCategoryWeb(raw);
+    if (!clean) continue;
+    const key = clean.name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+    if (out.length >= 60) break;
+  }
+  return out;
+}
+function loadCustomCategories() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LS_CUSTOM_CATEGORIES) || "[]");
+    return normalizeCustomCategoriesWeb(raw);
+  } catch (e) { return []; }
+}
+function saveCustomCategories(list, { sync = true } = {}) {
+  const clean = normalizeCustomCategoriesWeb(list);
+  try { localStorage.setItem(LS_CUSTOM_CATEGORIES, JSON.stringify(clean)); } catch (e) { /* abaikan */ }
+  if (sync) markAccountPrefsDirtyAndPush();
+  return clean;
+}
+function upsertCustomCategoryWeb(cat) {
+  const clean = sanitizeCustomCategoryWeb({ ...cat, updatedAt: Date.now() });
+  if (!clean) return loadCustomCategories();
+  const cur = loadCustomCategories().filter((c) => !sameText(c.name, clean.name));
+  cur.push(clean);
+  return saveCustomCategories(cur, { sync: true });
+}
+function removeCustomCategoryWeb(name) {
+  const cur = loadCustomCategories().filter((c) => !sameText(c.name, name));
+  return saveCustomCategories(cur, { sync: true });
+}
+function allCategoryNamesWeb() {
+  const out = [...CATEGORY_LIST];
+  const seen = new Set(out.map((n) => n.toLowerCase()));
+  loadCustomCategories().forEach((c) => {
+    const k = c.name.toLowerCase();
+    if (!seen.has(k)) { seen.add(k); out.push(c.name); }
+  });
+  return out;
+}
 function categoryStyle(name) {
   const key = Object.keys(CATEGORY_STYLES).find((k) => sameText(k, name));
-  return CATEGORY_STYLES[key || "Lainnya"];
+  if (key) return CATEGORY_STYLES[key];
+  const custom = loadCustomCategories().find((c) => sameText(c.name, name));
+  if (custom) {
+    return {
+      emoji: custom.emoji || "✨",
+      c: custom.tintHex || "#7C3AED",
+      bg: custom.bgHex || "#EDE9FE",
+      svgPath: custom.svgPath || "",
+      iconKey: custom.iconKey || "category",
+      isCustom: true,
+    };
+  }
+  return CATEGORY_STYLES.Lainnya;
+}
+function categoryIconHtml(name, sizePx = 18) {
+  const cs = categoryStyle(name);
+  if (cs.svgPath && isSafeSvgPathWeb(cs.svgPath)) {
+    return `<svg class="cat-svg-ico" width="${sizePx}" height="${sizePx}" viewBox="0 0 24 24" fill="currentColor" style="color:${cs.c}" aria-hidden="true"><path d="${esc(cs.svgPath)}"/></svg>`;
+  }
+  return esc(cs.emoji || "✨");
+}
+function generateCategoryIconLocallyWeb(rawName) {
+  const name = String(rawName || "").trim().slice(0, 32) || "Custom";
+  const lower = name.toLowerCase();
+  const rules = [
+    { re: /kopi|cafe|kafe|coffee|minum|boba|teh/, emoji: "☕", tint: "#9A3412", bg: "#FFEDD5", svg: "M4 6h12v7a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V6zm12 2h2a2 2 0 0 1 0 4h-2V8zM4 20h14v2H4v-2z" },
+    { re: /kucing|anjing|pet|hewan|peliharaan/, emoji: "🐾", tint: "#B45309", bg: "#FEF3C7", svg: "M4.5 9.5a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm4.5-3a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm6 0a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm4.5 3a2 2 0 1 1 0-4 2 2 0 0 1 0 4zM12 11c2.8 0 5.5 2.4 5.5 5.2 0 1.8-1.4 2.8-3 2.8-1 0-1.7-.4-2.5-.4s-1.5.4-2.5.4c-1.6 0-3-1-3-2.8C6.5 13.4 9.2 11 12 11z" },
+    { re: /gym|fitnes|olahraga|lari|futsal|badminton|sport/, emoji: "🏋️", tint: "#059669", bg: "#D1FAE5", svg: "M20.57 14.86L22 13.43 20.57 12 17 15.57 8.43 7 12 3.43 10.57 2 9.14 3.43 7.71 2 5.57 4.14 4.14 2.71 2.71 4.14l1.43 1.43L2 7.71l1.43 1.43L2 10.57 3.43 12 7 8.43 15.57 17 12 20.57 13.43 22l1.43-1.43L16.29 22l2.14-2.14 1.43 1.43 1.43-1.43-1.43-1.43L22 16.29z" },
+    { re: /game|gaming|steam|topup|esport|ps5|nintendo/, emoji: "🎮", tint: "#7C3AED", bg: "#EDE9FE", svg: "M21 6H3c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-10 7H8v3H6v-3H3v-2h3V8h2v3h3v2zm4.5 2a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm4-3a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z" },
+    { re: /bensin|bbm|pertamina|parkir|tol|servis|motor|mobil/, emoji: "⛽", tint: "#2563EB", bg: "#DBEAFE", svg: "M19.77 7.23l-3.77-3.77-1.06 1.06 2.11 2.11a2.5 2.5 0 0 0 1.45 4.35v7.52a1 1 0 0 1-2 0V14a2 2 0 0 0-2-2h-1V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v16h10v-7.5h1.5v5a2.5 2.5 0 0 0 5 0V9c0-.69-.28-1.32-.73-1.77zM12 10H6V5h6v5z" },
+    { re: /skincare|salon|kosmetik|makeup|barber|cukur|kecantikan/, emoji: "✨", tint: "#DB2777", bg: "#FCE7F3", svg: "M12 2l2.4 5.6L20 10l-5.6 2.4L12 18l-2.4-5.6L4 10l5.6-2.4L12 2zm7 12l1.2 2.8L23 18l-2.8 1.2L19 22l-1.2-2.8L15 18l2.8-1.2L19 14z" },
+    { re: /sekolah|kuliah|buku|kursus|les|pendidikan|edukasi/, emoji: "📚", tint: "#4F46E5", bg: "#E0E7FF", svg: "M12 3L1 9l11 6 9-4.91V17h2V9L12 3zm-7 9.18V16l7 3.82L19 16v-3.82L12 16l-7-3.82z" },
+    { re: /sedekah|zakat|donasi|amal|infaq|sosial/, emoji: "🤲", tint: "#047857", bg: "#D1FAE5", svg: "M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" },
+    { re: /liburan|wisata|hotel|tiket|pesawat|travel|jalan/, emoji: "✈️", tint: "#0891B2", bg: "#CFFAFE", svg: "M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z" },
+    { re: /invest|saham|reksa|emas|crypto|tabung/, emoji: "📈", tint: "#059669", bg: "#D1FAE5", svg: "M16 6l2.29 2.29-4.88 4.88-4-4L2 16.59 3.41 18l6-6 4 4 6.3-6.29L22 12V6z" },
+    { re: /kos|kontrak|sewa|rumah|listrik|air|wifi|internet/, emoji: "🏠", tint: "#0284C7", bg: "#E0F2FE", svg: "M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z" },
+    { re: /anak|bayi|susu|popok|keluarga/, emoji: "🍼", tint: "#EC4899", bg: "#FCE7F3", svg: "M12 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8zm-7 16c0-3.3 3.1-6 7-6s7 2.7 7 6v2H5v-2z" },
+  ];
+  const hit = rules.find((r) => r.re.test(lower));
+  if (hit) {
+    return sanitizeCustomCategoryWeb({
+      name,
+      iconKey: "custom",
+      svgPath: hit.svg,
+      emoji: hit.emoji,
+      tintHex: hit.tint,
+      bgHex: hit.bg,
+      updatedAt: Date.now(),
+    });
+  }
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) hash = ((hash << 5) - hash + name.charCodeAt(i)) | 0;
+  const pal = CUSTOM_CAT_PALETTE[Math.abs(hash) % CUSTOM_CAT_PALETTE.length];
+  return sanitizeCustomCategoryWeb({
+    name,
+    iconKey: "category",
+    svgPath: "M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z",
+    emoji: "🏷️",
+    tintHex: pal.tint,
+    bgHex: pal.bg,
+    updatedAt: Date.now(),
+  });
+}
+async function generateCategoryIconWithAiWeb(rawName) {
+  const name = String(rawName || "").trim().slice(0, 32);
+  const local = generateCategoryIconLocallyWeb(name);
+  const key = state.geminiKey || loadGeminiKey();
+  if (!key || !name) return { category: local, usedAi: false };
+  try {
+    const prompt = [
+      `Buatkan desain ikon kategori keuangan sederhana dan minimalis untuk kategori "${name}".`,
+      "Aturan WAJIB untuk svgPath:",
+      "- Hanya 1 atribut SVG path 'd' untuk viewBox 0 0 24 24 (koordinat di antara 2..22), gaya solid Material Icon yang bersih dan langsung mudah dikenali.",
+      "- Gunakan hanya command M/m, L/l, H/h, V/v, C/c, S/s, Q/q, A/a, Z/z dan angka.",
+      "- Panjang maksimal 700 karakter.",
+      "Balas HANYA JSON valid dengan skema:",
+      `{"svgPath": "M...", "emoji": "1 emoji cocok", "tintHex": "#RRGGBB warna gelap elegan", "bgHex": "#RRGGBB warna pastel lembut"}`,
+    ].join("\n");
+    const parsed = await callGeminiJson([{ text: prompt }], 0.3);
+    const merged = sanitizeCustomCategoryWeb({
+      name,
+      iconKey: "ai",
+      svgPath: isSafeSvgPathWeb(parsed && parsed.svgPath) ? parsed.svgPath : local.svgPath,
+      emoji: (parsed && parsed.emoji) || local.emoji,
+      tintHex: (parsed && parsed.tintHex) || local.tintHex,
+      bgHex: (parsed && parsed.bgHex) || local.bgHex,
+      updatedAt: Date.now(),
+    });
+    return { category: merged || local, usedAi: isSafeSvgPathWeb(parsed && parsed.svgPath) };
+  } catch (e) {
+    return { category: local, usedAi: false, error: e && e.message ? e.message : "" };
+  }
+}
+function openCustomCategorySheet({ onSelect = null } = {}) {
+  let draft = generateCategoryIconLocallyWeb("Kopi");
+  draft.name = "";
+  let generating = false;
+  let aiNotice = "";
+
+  const draw = (body) => {
+    const saved = loadCustomCategories();
+    const previewHtml = draft.svgPath
+      ? `<svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" style="color:${draft.tintHex}"><path d="${esc(draft.svgPath)}"/></svg>`
+      : esc(draft.emoji || "✨");
+    body.innerHTML = `
+      <form class="form" id="customCatForm" novalidate>
+        <div class="cat-preview-card">
+          <div class="cat-preview-badge" style="background:${draft.bgHex};color:${draft.tintHex}">${previewHtml}</div>
+          <div style="flex:1;min-width:0">
+            <b style="display:block;font-size:15px">${esc(draft.name || "Nama Kategori Baru")}</b>
+            <small style="color:var(--muted);font-weight:600">${esc(aiNotice || "Logo otomatis dibuat AI & disimpan ke Cloud agar tidak digenerate ulang.")}</small>
+          </div>
+        </div>
+        <label class="field">
+          <span class="field-label">Nama Kategori</span>
+          <input type="text" id="ccName" maxlength="32" placeholder="Mis. Kopi, Skincare, Kucing, Gym, Bensin..." value="${esc(draft.name)}" autocomplete="off" required />
+        </label>
+        <div style="display:flex;gap:8px;margin-bottom:8px">
+          <button type="button" class="btn btn-soft btn-sm" id="ccGenBtn" ${generating ? "disabled" : ""} style="flex:1">
+            ${generating ? "⏳ Membuat Logo AI..." : "✨ Generate Logo AI"}
+          </button>
+        </div>
+        <div class="field">
+          <span class="field-label">Warna Aksen</span>
+          <div class="cat-swatch-row">
+            ${CUSTOM_CAT_PALETTE.map((p, idx) => `
+              <button type="button" class="cat-swatch ${sameText(p.tint, draft.tintHex) ? "active" : ""}" data-cc-pal="${idx}" style="background:${p.tint}" aria-label="Warna ${idx + 1}"></button>
+            `).join("")}
+          </div>
+        </div>
+        <div class="form-error" role="alert"></div>
+        <div class="form-actions">
+          <button type="button" class="btn btn-ghost" data-sheet-close>Batal</button>
+          <button type="submit" class="btn btn-primary" id="ccSaveBtn">Simpan &amp; Pakai</button>
+        </div>
+      </form>
+      ${saved.length > 0 ? `
+        <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--line)">
+          <div class="field-label">Kategori Custom Tersimpan (${saved.length})</div>
+          <div class="cat-saved-list">
+            ${saved.map((c) => `
+              <div class="cat-saved-row">
+                <span class="cat-saved-ico" style="background:${c.bgHex};color:${c.tintHex}">${categoryIconHtml(c.name, 16)}</span>
+                <b style="flex:1;font-size:13px">${esc(c.name)}</b>
+                <button type="button" class="btn btn-ghost btn-sm" data-cc-pick="${esc(c.name)}">Pakai</button>
+                <button type="button" class="btn btn-danger-soft btn-sm" data-cc-del="${esc(c.name)}">Hapus</button>
+              </div>`).join("")}
+          </div>
+        </div>` : ""}
+    `;
+
+    const nameInp = body.querySelector("#ccName");
+    const genBtn = body.querySelector("#ccGenBtn");
+    const form = body.querySelector("#customCatForm");
+
+    nameInp.addEventListener("input", () => {
+      draft.name = nameInp.value.trim();
+      const existing = loadCustomCategories().find((c) => sameText(c.name, draft.name));
+      if (existing) {
+        draft = { ...existing };
+        aiNotice = "Sudah tersimpan di Cloud — langsung dipakai tanpa generate ulang.";
+        draw(body);
+        const refocus = body.querySelector("#ccName");
+        if (refocus) { refocus.focus(); refocus.setSelectionRange(refocus.value.length, refocus.value.length); }
+      }
+    });
+
+    genBtn.addEventListener("click", async () => {
+      const cleanName = nameInp.value.trim();
+      if (!cleanName) return setFormError(form, "Isi nama kategori terlebih dahulu.");
+      const existing = loadCustomCategories().find((c) => sameText(c.name, cleanName));
+      if (existing) {
+        draft = { ...existing };
+        aiNotice = "Logo sudah ada di Cloud — tidak perlu generate ulang.";
+        return draw(body);
+      }
+      generating = true;
+      draft.name = cleanName;
+      draw(body);
+      const res = await generateCategoryIconWithAiWeb(cleanName);
+      generating = false;
+      draft = res.category;
+      aiNotice = res.usedAi
+        ? "Logo vektor selesai dibuat Gemini AI (siap disimpan permanen ke Cloud)."
+        : (res.error ? `Mode lokal dipakai (${res.error.slice(0, 60)}).` : "Ikon pintar lokal siap dipakai (isi Gemini Key di Pengaturan untuk generator AI).");
+      draw(body);
+    });
+
+    body.querySelectorAll("[data-cc-pal]").forEach((btn) => btn.addEventListener("click", () => {
+      const pal = CUSTOM_CAT_PALETTE[Number(btn.dataset.ccPal)] || CUSTOM_CAT_PALETTE[0];
+      draft.tintHex = pal.tint;
+      draft.bgHex = pal.bg;
+      draw(body);
+    }));
+
+    body.querySelectorAll("[data-cc-pick]").forEach((btn) => btn.addEventListener("click", () => {
+      const picked = btn.dataset.ccPick;
+      closeSheet();
+      if (onSelect) onSelect(picked);
+    }));
+
+    body.querySelectorAll("[data-cc-del]").forEach((btn) => btn.addEventListener("click", () => {
+      removeCustomCategoryWeb(btn.dataset.ccDel);
+      render();
+      draw(body);
+      toast(`Kategori "${btn.dataset.ccDel}" dihapus.`);
+    }));
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const cleanName = nameInp.value.trim();
+      if (!cleanName) return setFormError(form, "Nama kategori wajib diisi.");
+      if (CATEGORY_LIST.some((b) => sameText(b, cleanName))) {
+        closeSheet();
+        if (onSelect) onSelect(CATEGORY_LIST.find((b) => sameText(b, cleanName)));
+        return;
+      }
+      const existing = loadCustomCategories().find((c) => sameText(c.name, cleanName));
+      if (existing) {
+        closeSheet();
+        if (onSelect) onSelect(existing.name);
+        return;
+      }
+      if (!draft.svgPath || !sameText(draft.name, cleanName)) {
+        generating = true;
+        draft.name = cleanName;
+        draw(body);
+        const res = await generateCategoryIconWithAiWeb(cleanName);
+        generating = false;
+        draft = { ...res.category, tintHex: draft.tintHex || res.category.tintHex, bgHex: draft.bgHex || res.category.bgHex };
+      }
+      draft.name = cleanName;
+      upsertCustomCategoryWeb(draft);
+      render();
+      closeSheet();
+      toast(`Kategori "${cleanName}" tersimpan & disinkronkan ke Cloud ✓`);
+      if (onSelect) onSelect(cleanName);
+    });
+  };
+
+  openSheet("Kategori Custom ✨", "<div></div>", draw);
 }
 function accountStyle(name) {
   if (window.CatalystCatalog) return window.CatalystCatalog.findAccount(name);
@@ -635,6 +960,7 @@ function currentAccountPrefsPayload() {
     customAccountGroups: {},
     moneyOrder: effectiveMoneyOrder(),
     hiddenMoneySections: savedMoneyHidden(),
+    customCategories: loadCustomCategories(),
     updatedAt: at,
   };
 }
@@ -654,6 +980,7 @@ function pushAccountPrefsToCloud(force = false) {
   const payload = currentAccountPrefsPayload();
   const curMoneyOrder = effectiveMoneyOrder();
   const curHidden = savedMoneyHidden();
+  const curCustomCats = loadCustomCategories();
   const hasCustomMoneyOrder = savedMoneyOrder().length > 0 && JSON.stringify(curMoneyOrder) !== JSON.stringify(DEFAULT_MONEY_ORDER);
   api.accountPrefsSync(payload, force)
     .then((res) => {
@@ -663,8 +990,9 @@ function pushAccountPrefsToCloud(force = false) {
           (Array.isArray(res.accountPrefs.moneyOrder) && res.accountPrefs.moneyOrder.length > 0) ||
           !hasCustomMoneyOrder;
         const hiddenPersisted = respVer >= 11 || curHidden.length === 0;
+        const customCatsPersisted = respVer >= 13 || curCustomCats.length === 0;
         try {
-          if (moneyPersisted && hiddenPersisted) {
+          if (moneyPersisted && hiddenPersisted && customCatsPersisted) {
             localStorage.removeItem(LS_ACCOUNT_PREFS_DIRTY);
             localStorage.setItem(LS_ACCOUNT_PREFS_AT, String(Number(res.accountPrefs.updatedAt) || payload.updatedAt));
             localStorage.setItem(LS_ACCOUNT_PREFS_SYNCED_URL, state.url);
@@ -672,7 +1000,7 @@ function pushAccountPrefsToCloud(force = false) {
         } catch (e) { /* abaikan */ }
       }
     })
-    .catch(() => { /* jika offline / Code.gs belum v8-v11, akan otomatis retry saat sync berikutnya */ })
+    .catch(() => { /* jika offline / Code.gs belum v8-v13, akan otomatis retry saat sync berikutnya */ })
     .finally(() => { accountPrefsSyncInFlight = false; });
 }
 function reconcileCloudAccountPrefs(cloud, apiVersion) {
@@ -685,28 +1013,34 @@ function reconcileCloudAccountPrefs(cloud, apiVersion) {
   const cloudHiddenMoney = Array.isArray(cloud.hiddenMoneySections)
     ? normalizeMoneyHidden(cloud.hiddenMoneySections)
     : [];
+  const cloudCustomCats = Array.isArray(cloud.customCategories)
+    ? normalizeCustomCategoriesWeb(cloud.customCategories)
+    : [];
   const cloudAt = Number(cloud.updatedAt) || 0;
   const localDirty = localStorage.getItem(LS_ACCOUNT_PREFS_DIRTY) === "1";
   const localAt = Number(localStorage.getItem(LS_ACCOUNT_PREFS_AT) || 0);
   const alreadySynced = localStorage.getItem(LS_ACCOUNT_PREFS_SYNCED_URL) === state.url;
   const curMoneySaved = savedMoneyOrder();
   const curHiddenSaved = savedMoneyHidden();
+  const curCustomCats = loadCustomCategories();
   const hasCustomLocalMoney = curMoneySaved.length > 0 && JSON.stringify(curMoneySaved) !== JSON.stringify(DEFAULT_MONEY_ORDER);
-  const cloudEmpty = cloudAt <= 0 && cloudOrder.length === 0 && cloudAdded.length === 0 && cloudMoneyOrder.length === 0 && cloudHiddenMoney.length === 0;
+  const cloudEmpty = cloudAt <= 0 && cloudOrder.length === 0 && cloudAdded.length === 0 && cloudMoneyOrder.length === 0 && cloudHiddenMoney.length === 0 && cloudCustomCats.length === 0;
   const localHasCustomMoneyNotOnCloud = apiVersion >= 9 && cloudMoneyOrder.length === 0 && hasCustomLocalMoney;
   const localHasHiddenNotOnCloud = apiVersion >= 11 && cloudHiddenMoney.length === 0 && curHiddenSaved.length > 0;
+  const localHasCustomCatsNotOnCloud = apiVersion >= 13 && cloudCustomCats.length === 0 && curCustomCats.length > 0;
 
   if (
     localDirty ||
     localHasCustomMoneyNotOnCloud ||
     localHasHiddenNotOnCloud ||
-    (cloudEmpty && !alreadySynced && (savedAccountOrder().length > 0 || loadAddedAccounts().length > 0 || curMoneySaved.length > 0 || curHiddenSaved.length > 0)) ||
+    localHasCustomCatsNotOnCloud ||
+    (cloudEmpty && !alreadySynced && (savedAccountOrder().length > 0 || loadAddedAccounts().length > 0 || curMoneySaved.length > 0 || curHiddenSaved.length > 0 || curCustomCats.length > 0)) ||
     (localAt > cloudAt && localAt > 0)
   ) {
-    if (apiVersion >= 8) pushAccountPrefsToCloud(localDirty || localHasCustomMoneyNotOnCloud || localHasHiddenNotOnCloud);
+    if (apiVersion >= 8) pushAccountPrefsToCloud(localDirty || localHasCustomMoneyNotOnCloud || localHasHiddenNotOnCloud || localHasCustomCatsNotOnCloud);
     return;
   }
-  if (cloudOrder.length > 0 || cloudAdded.length > 0 || cloudMoneyOrder.length > 0 || Array.isArray(cloud.hiddenMoneySections)) {
+  if (cloudOrder.length > 0 || cloudAdded.length > 0 || cloudMoneyOrder.length > 0 || Array.isArray(cloud.hiddenMoneySections) || (apiVersion >= 13 && Array.isArray(cloud.customCategories))) {
     if (cloudOrder.length > 0 || cloudAdded.length > 0) {
       saveAddedAccounts(cloudAdded, { sync: false });
       if (cloudOrder.length > 0) saveAccountOrder(cloudOrder, { sync: false });
@@ -716,6 +1050,9 @@ function reconcileCloudAccountPrefs(cloud, apiVersion) {
     }
     if (apiVersion >= 11 && Array.isArray(cloud.hiddenMoneySections)) {
       saveMoneyHidden(cloudHiddenMoney, { sync: false });
+    }
+    if (apiVersion >= 13 && Array.isArray(cloud.customCategories)) {
+      saveCustomCategories(cloudCustomCats, { sync: false });
     }
     applyMoneyOrderToDom();
     try {
@@ -1402,7 +1739,7 @@ function expenseByCategory(ym) {
   return by;
 }
 function categoryKey(name) {
-  return CATEGORY_LIST.find((c) => sameText(c, name)) || (String(name || "").trim() || "Lainnya");
+  return allCategoryNamesWeb().find((c) => sameText(c, name)) || (String(name || "").trim() || "Lainnya");
 }
 
 /** Cari pasangan transaksi transfer (keluar ↔ masuk). Aplikasi tidak menyimpan link pasangan. */
@@ -1543,7 +1880,7 @@ function txRow(t) {
   const amtClass = transfer ? "amt-neutral" : inc ? "amt-in" : "amt-out";
   return `
     <button class="tx" type="button" data-tx="${esc(t.id)}">
-      <span class="tx-ico" style="--c:${cs.c};--cbg:${cs.bg}" aria-hidden="true">${cs.emoji}</span>
+      <span class="tx-ico" style="--c:${cs.c};--cbg:${cs.bg}" aria-hidden="true">${categoryIconHtml(transfer ? "Transfer" : t.kategori, 20)}</span>
       <span class="tx-main">
         <span class="tx-title">${esc(title)}</span>
         <span class="tx-sub">
@@ -2087,13 +2424,13 @@ function renderHomeSide() {
       </div>
       ${topCats.length ? `<div style="margin-top:12px">${topCats.map(([name, val]) => {
         const pct = t.expense > 0 ? (val / t.expense) * 100 : 0;
-        return miniProgress(categoryStyle(name).emoji, name, pct, categoryStyle(name).c, esc(fmtRp(val)));
+        return miniProgress(categoryIconHtml(name, 15), name, pct, categoryStyle(name).c, esc(fmtRp(val)));
       }).join("")}</div>` : ""}
     </section>
     <section class="card side-card">
       <div class="card-head"><h2>🧮 Budget</h2><button class="link-btn" type="button" data-goto="money">Kelola ›</button></div>
       ${budgets.length
-        ? budgets.map((v) => miniProgress(categoryStyle(v.b.kategori).emoji, v.b.kategori, v.pct, STATUS_COLOR[v.status], `${esc(fmtRp(v.spent))} / ${esc(fmtRp(v.limit))}`)).join("")
+        ? budgets.map((v) => miniProgress(categoryIconHtml(v.b.kategori, 15), v.b.kategori, v.pct, STATUS_COLOR[v.status], `${esc(fmtRp(v.spent))} / ${esc(fmtRp(v.limit))}`)).join("")
         : `<p class="side-empty">Belum ada budget bulan ini.</p>`}
     </section>
     <section class="card side-card">
@@ -2407,9 +2744,9 @@ function openWalletSheet(initialAccount = null) {
   openSheet("Akun Penyimpanan Dana 💳", "<div></div>", renderSheetContent);
 }
 
-function openAdjustBalanceSheet(accountName) {
+function openAdjustBalanceSheet(accountName, { exactAccount = false, onAfterSave = null } = {}) {
   const cleanName = String(accountName || "Tunai").trim() || "Tunai";
-  const currentBal = cleanName.includes(" · ")
+  const currentBal = (exactAccount || cleanName.includes(" · "))
     ? (Number(accountBalances()[cleanName]) || 0)
     : (Number(rolledAccountBalances()[cleanName]) || Number(accountBalances()[cleanName]) || 0);
   let isNeg = currentBal < 0;
@@ -2557,7 +2894,8 @@ function openAdjustBalanceSheet(accountName) {
         localRev++;
         saveCache();
         render();
-        closeSheet();
+        if (typeof onAfterSave === "function") onAfterSave();
+        else closeSheet();
         toast(`Saldo ${cleanName} disesuaikan ke ${fmtRpRaw(target)} ✓`);
       } catch (err) {
         toast((err && err.message) || "Gagal menyesuaikan saldo.", "error");
@@ -2673,7 +3011,7 @@ function renderHistory() {
               <tr class="tx-row" data-tx="${esc(t.id)}" tabindex="0">
                 <td class="cell-time">${esc(dateLabel(t.tanggal))}${t.jam ? " · " + esc(t.jam.slice(0, 5)) : ""}</td>
                 <td class="cell-main"><b>${esc(title)}</b>${t.deskripsi ? `<span>${esc(t.deskripsi)}</span>` : ""}</td>
-                <td><span class="cat-chip" style="--c:${cs.c};--cbg:${cs.bg}">${cs.emoji} ${esc(transfer ? "Transfer" : categoryKey(t.kategori))}</span></td>
+                <td><span class="cat-chip" style="--c:${cs.c};--cbg:${cs.bg}">${categoryIconHtml(transfer ? "Transfer" : t.kategori, 14)} ${esc(transfer ? "Transfer" : categoryKey(t.kategori))}</span></td>
                 <td><span class="acct-tag" style="${acctVars(t.akun)}">${esc(t.akun)}</span></td>
                 <td class="right tx-amt ${amtClass}">${inc ? "+" : "−"} ${esc(fmtRp(t.jumlah))}</td>
               </tr>`;
@@ -2722,7 +3060,7 @@ function txTableRow(t) {
     <tr class="tx-row" data-tx="${esc(t.id)}" tabindex="0">
       <td class="cell-time">${esc((t.jam || "").slice(0, 5) || "—")}</td>
       <td class="cell-main"><b>${esc(title)}</b>${t.deskripsi ? `<span>${esc(t.deskripsi)}</span>` : ""}</td>
-      <td><span class="cat-chip" style="--c:${cs.c};--cbg:${cs.bg}">${cs.emoji} ${esc(transfer ? "Transfer" : categoryKey(t.kategori))}</span></td>
+      <td><span class="cat-chip" style="--c:${cs.c};--cbg:${cs.bg}">${categoryIconHtml(transfer ? "Transfer" : t.kategori, 14)} ${esc(transfer ? "Transfer" : categoryKey(t.kategori))}</span></td>
       <td><span class="acct-tag" style="${acctVars(t.akun)}">${esc(t.akun)}</span></td>
       <td class="right tx-amt ${amtClass}">${inc ? "+" : "−"} ${esc(fmtRp(t.jumlah))}</td>
     </tr>`;
@@ -3062,7 +3400,7 @@ function renderCategory() {
     const pct = total > 0 ? (val / total) * 100 : 0;
     return `
       <div class="cat-row">
-        <span class="emo" style="--c:${cs.c};--cbg:${cs.bg}" aria-hidden="true">${cs.emoji}</span>
+        <span class="emo" style="--c:${cs.c};--cbg:${cs.bg}" aria-hidden="true">${categoryIconHtml(name, 18)}</span>
         <div><div class="name">${esc(name)}</div><div class="bar"><span style="width:${pct.toFixed(1)}%;background:${PALETTE[i % PALETTE.length]}"></span></div></div>
         <div class="val">${esc(fmtRp(val))}<small>${pct.toFixed(0)}%</small></div>
       </div>`;
@@ -3157,7 +3495,7 @@ function renderCompare() {
     const cs = categoryStyle(k);
     return `
       <div class="rank-row">
-        <span class="rank-no cat" style="--c:${cs.c};--cbg:${cs.bg}" aria-hidden="true">${cs.emoji}</span>
+        <span class="rank-no cat" style="--c:${cs.c};--cbg:${cs.bg}" aria-hidden="true">${categoryIconHtml(k, 17)}</span>
         <div class="rank-main"><b>${esc(k)}</b><span>Bulan lalu ${esc(fmtRp(a))}</span></div>
         <div class="rank-val">${esc(fmtRp(b))}${change}</div>
       </div>`;
@@ -3175,7 +3513,7 @@ function renderStatsProgress() {
   }
   const budgetHtml = budgets.slice(0, 4).map((v) => `
     <div class="stats-prog-mini">
-      <div class="stats-prog-top"><span>${categoryStyle(v.b.kategori).emoji} Budget ${esc(v.b.kategori)}</span><span style="color:${STATUS_COLOR[v.status]}">${Math.round(v.pct)}%</span></div>
+      <div class="stats-prog-top"><span>${categoryIconHtml(v.b.kategori, 15)} Budget ${esc(v.b.kategori)}</span><span style="color:${STATUS_COLOR[v.status]}">${Math.round(v.pct)}%</span></div>
       <div class="bar"><span style="width:${clamp(v.pct, 0, 100).toFixed(1)}%;background:${STATUS_COLOR[v.status]}"></span></div>
       <div class="stats-prog-sub"><span>${esc(fmtRp(v.spent))} / ${esc(fmtRp(v.limit))}</span><span>Sisa ${esc(fmtRp(Math.max(0, v.sisa)))}</span></div>
     </div>`).join("");
@@ -3590,9 +3928,9 @@ function openBankVaultSheet(initialBank = "") {
                       ${p.pocketType === "MAIN" ? `Utama · Pajak ${p.taxRate}% · Tgl ${p.payoutDay}` : p.autoRouteCashback ? `⚡ Cashback QRIS otomatis · Tgl ${p.payoutDay}` : `Custom · Pajak ${p.taxRate}% · Tgl ${p.payoutDay}`}
                     </div>
                   </div>
-                  <div class="vault-right">
+                  <div class="vault-right clickable" data-vp-adjust="${esc(acc)}" role="button" tabindex="0" title="Ketuk untuk sesuaikan saldo kantong">
                     <b>${esc(fmtRp(bal))}</b>
-                    ${est.net > 0 ? `<small>+${esc(fmtRp(est.net))}/bln</small>` : ""}
+                    ${est.net > 0 ? `<small>+${esc(fmtRp(est.net))}/bln</small>` : `<small style="color:var(--muted)">Sesuaikan ✎</small>`}
                   </div>
                 </div>
                 <div class="vault-chip-row">
@@ -3602,7 +3940,7 @@ function openBankVaultSheet(initialBank = "") {
                 ${p.targetAmount > 0 ? `<div class="acct-bar" style="margin-top:8px"><span style="width:${pct}%"></span></div>` : ""}
                 <div class="vault-card-actions">
                   <button type="button" class="btn btn-soft btn-sm" data-vp-transfer="${esc(acc)}">⇄ Pindah</button>
-                  <button type="button" class="btn btn-soft btn-sm" data-vp-adjust="${esc(acc)}">⚖️ Saldo</button>
+                  <button type="button" class="btn btn-soft btn-sm" data-vp-adjust="${esc(acc)}">⚖️ Sesuaikan</button>
                   <button type="button" class="btn btn-soft btn-sm" data-vp-claim="${esc(p.id)}">✨ Bunga</button>
                   <button type="button" class="btn btn-ghost btn-sm" data-vp-edit="${esc(p.id)}">✏️ Atur</button>
                 </div>
@@ -3726,7 +4064,8 @@ function openBankVaultSheet(initialBank = "") {
       </div>
 
       <div style="display:flex;gap:8px;margin-bottom:10px">
-        <button type="button" class="btn btn-soft btn-sm" style="flex:1" id="vaultTransferBtn">⇄ Pindah Antar Kantong</button>
+        <button type="button" class="btn btn-soft btn-sm" style="flex:1" id="vaultTransferBtn">⇄ Pindah Kantong</button>
+        <button type="button" class="btn btn-soft btn-sm" style="flex:1" id="vaultAdjustTopBtn">⚖️ Sesuaikan Saldo</button>
       </div>
 
       ${tabHtml}
@@ -3743,6 +4082,39 @@ function openBankVaultSheet(initialBank = "") {
     body.querySelector("#vaultAddPocketBtn").addEventListener("click", () => openPocketForm(bank, null));
     body.querySelector("#vaultAddDepBtn").addEventListener("click", () => openDepositForm(bank, null));
     body.querySelector("#vaultTransferBtn").addEventListener("click", () => openInterPocketTransferForm(bank, bank));
+    body.querySelector("#vaultAdjustTopBtn").addEventListener("click", () => {
+      if (pockets.length === 0) {
+        return openAdjustBalanceSheet(bank, { exactAccount: true, onAfterSave: () => openBankVaultSheet(bank) });
+      }
+      if (pockets.length === 1) {
+        return openAdjustBalanceSheet(pocketAccountName(pockets[0]), { exactAccount: true, onAfterSave: () => openBankVaultSheet(bank) });
+      }
+      const pickHtml = `
+        <div class="vault-list">
+          ${pockets.map((p) => {
+            const acc = pocketAccountName(p);
+            const bal = balOf(acc);
+            return `
+              <button type="button" class="vault-card" style="text-align:left;cursor:pointer;display:flex;align-items:center;gap:10px;width:100%" data-pick-adj="${esc(acc)}">
+                <div class="vault-ico">${esc(p.icon || "💰")}</div>
+                <div class="vault-meta">
+                  <div class="vault-title-row"><b>${esc(p.name)}</b></div>
+                  <div class="vault-sub">${esc(acc)}</div>
+                </div>
+                <div class="vault-right"><b>${esc(fmtRp(bal))}</b></div>
+              </button>`;
+          }).join("")}
+        </div>
+        <div class="form-actions" style="margin-top:12px">
+          <button type="button" class="btn btn-ghost" id="pickAdjBack">Kembali</button>
+        </div>`;
+      openSheet(`Pilih Kantong · ${bank}`, pickHtml, (pBody) => {
+        pBody.querySelector("#pickAdjBack").addEventListener("click", () => openBankVaultSheet(bank));
+        pBody.querySelectorAll("[data-pick-adj]").forEach((btn) => btn.addEventListener("click", () => {
+          openAdjustBalanceSheet(btn.dataset.pickAdj, { exactAccount: true, onAfterSave: () => openBankVaultSheet(bank) });
+        }));
+      });
+    });
 
     const emptyAddP = body.querySelector("#vaultEmptyAddPocket");
     if (emptyAddP) emptyAddP.addEventListener("click", () => openPocketForm(bank, null));
@@ -3756,7 +4128,7 @@ function openBankVaultSheet(initialBank = "") {
       openInterPocketTransferForm(bank, b.dataset.vpTransfer);
     }));
     body.querySelectorAll("[data-vp-adjust]").forEach((b) => b.addEventListener("click", () => {
-      openAdjustBalanceSheet(b.dataset.vpAdjust);
+      openAdjustBalanceSheet(b.dataset.vpAdjust, { exactAccount: true, onAfterSave: () => openBankVaultSheet(bank) });
     }));
     body.querySelectorAll("[data-vp-edit]").forEach((b) => b.addEventListener("click", () => {
       const p = state.bankPockets.find((x) => x.id === b.dataset.vpEdit);
@@ -3824,9 +4196,19 @@ function openPocketForm(bankName, existing = null) {
     targetAmount: 0, autoRouteCashback: false, active: true,
   };
   const sources = [...new Set([bankName, ...(state.bankPockets || []).filter((x) => sameText(x.bankName, bankName)).map(pocketAccountName)])];
+  const existingAcc = !isNew ? pocketAccountName(p) : "";
+  const existingBal = !isNew ? (Number(accountBalances()[existingAcc]) || 0) : 0;
 
   const html = `
     <form class="form" id="pocketForm">
+      ${!isNew ? `
+        <div class="vault-card" style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px">
+          <div>
+            <div class="vault-sub" style="margin-top:0">Saldo Kantong Saat Ini</div>
+            <b style="font-size:17px;font-variant-numeric:tabular-nums">${esc(fmtRp(existingBal))}</b>
+          </div>
+          <button type="button" class="btn btn-soft btn-sm" id="pfAdjustBalBtn">⚖️ Sesuaikan Saldo</button>
+        </div>` : ""}
       <div class="seg seg-full" style="margin-bottom:8px">
         <button type="button" class="seg-btn ${p.pocketType === "MAIN" ? "active" : ""}" data-ptype="MAIN">💳 Utama (6%)</button>
         <button type="button" class="seg-btn ${p.pocketType === "EXTRA" ? "active" : ""}" data-ptype="EXTRA">⚡ Extra (20%)</button>
@@ -3888,6 +4270,12 @@ function openPocketForm(bankName, existing = null) {
       updateSim();
     }));
     body.querySelector("#pfBackBtn").addEventListener("click", () => openBankVaultSheet(bankName));
+    const pfAdjBtn = body.querySelector("#pfAdjustBalBtn");
+    if (pfAdjBtn && !isNew) {
+      pfAdjBtn.addEventListener("click", () => {
+        openAdjustBalanceSheet(existingAcc, { exactAccount: true, onAfterSave: () => openPocketForm(bankName, p) });
+      });
+    }
     const delBtn = body.querySelector("#pfDelBtn");
     if (delBtn) delBtn.addEventListener("click", async () => {
       if (!(await askConfirm(`Hapus kantong "${p.name}"? Riwayat transaksi tetap aman.`, { yes: "Hapus", emoji: "🗑️" }))) return;
@@ -4487,6 +4875,70 @@ function renderMoneyCryptoSummary() {
     </div>`;
 }
 
+const cryptoChartCache = new Map();
+
+function formatCryptoChartTimeWeb(tsMs, days) {
+  const d = new Date(tsMs);
+  if (Number.isNaN(d.getTime())) return "";
+  const months = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+  const day = d.getDate();
+  const mon = months[d.getMonth()];
+  const hh = pad2(d.getHours());
+  const mm = pad2(d.getMinutes());
+  if (Number(days) <= 7) return `${day} ${mon} · ${hh}:${mm}`;
+  if (Number(days) <= 90) return `${day} ${mon} · ${hh}:00`;
+  return `${day} ${mon} ${d.getFullYear()}`;
+}
+
+async function fetchCryptoChartWeb(coinId, days = 1) {
+  const key = `${coinId}:${days}`;
+  const hit = cryptoChartCache.get(key);
+  if (hit && Date.now() - hit.at < 90000 && hit.points.length >= 2) return hit.points;
+
+  let points = [];
+  try {
+    const resp = await fetch(`https://api.coingecko.com/api/v3/coins/${encodeURIComponent(coinId)}/market_chart?vs_currency=idr&days=${encodeURIComponent(days)}`);
+    if (resp.ok) {
+      const data = await resp.json();
+      const raw = Array.isArray(data && data.prices) ? data.prices : [];
+      const clean = raw
+        .filter((p) => Array.isArray(p) && p.length >= 2 && Number(p[0]) > 0 && Number(p[1]) > 0)
+        .map((p) => ({ ts: Number(p[0]), price: Number(p[1]) }));
+      if (clean.length > 96) {
+        const step = (clean.length - 1) / 95;
+        for (let i = 0; i < 96; i++) points.push(clean[Math.round(i * step)]);
+      } else {
+        points = clean;
+      }
+    }
+  } catch (e) { /* lanjut fallback */ }
+
+  if (points.length < 2) {
+    const q = state.cryptoQuotes[coinId];
+    const endPrice = (q && q.priceIdr > 0) ? q.priceIdr : 0;
+    if (endPrice > 0) {
+      const pct = Number(q && q.change24hPct) || 0;
+      const startPrice = endPrice / (1 + pct / 100 || 1);
+      const count = 24;
+      const spanMs = Math.max(1, Number(days)) * 24 * 60 * 60 * 1000;
+      const now = Date.now();
+      for (let i = 0; i < count; i++) {
+        const frac = i / (count - 1);
+        const wave = Math.sin(frac * Math.PI * 2.5) * 0.004 * endPrice * (1 - frac);
+        points.push({
+          ts: Math.round(now - spanMs + frac * spanMs),
+          price: Math.max(1, startPrice + (endPrice - startPrice) * frac + wave),
+        });
+      }
+    }
+  }
+
+  if (points.length >= 2) {
+    cryptoChartCache.set(key, { at: Date.now(), points });
+  }
+  return points;
+}
+
 function renderCrypto() {
   const { totalValue, pnl, pnlPct } = cryptoPortfolioTotals();
   const totalEl = document.getElementById("cryptoTotalIdr");
@@ -4498,11 +4950,14 @@ function renderCrypto() {
   if (totalEl) totalEl.textContent = fmtRp(totalValue);
   if (pnlEl) {
     const up = pnl >= 0;
-    pnlEl.textContent = `PnL: ${up ? "+" : "-"}${fmtRp(Math.abs(pnl))} (${up ? "+" : ""}${pnlPct.toFixed(1)}%)`;
+    pnlEl.className = `crypto-pnl-inline ${state.crypto.length > 0 ? (up ? "up" : "down") : ""}`;
+    pnlEl.textContent = state.crypto.length > 0
+      ? `${up ? "+" : "-"}${fmtRp(Math.abs(pnl))} (${up ? "+" : ""}${pnlPct.toFixed(2)}%)`
+      : "Belum ada PnL";
   }
-  if (cntEl) cntEl.textContent = `${state.crypto.length} aset dimiliki`;
-  if (srcEl) srcEl.textContent = state.cryptoSource ? `Sumber: ${state.cryptoSource} · IDR` : "CoinGecko · Indodax IDR";
-  if (rateEl) rateEl.textContent = state.cryptoLastFetch ? "Diperbarui " + new Date(state.cryptoLastFetch).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) : "";
+  if (cntEl) cntEl.textContent = `${state.crypto.length} aset`;
+  if (srcEl) srcEl.textContent = state.cryptoSource ? `${state.cryptoSource} · IDR` : "CoinGecko · Indodax IDR";
+  if (rateEl) rateEl.textContent = state.cryptoLastFetch ? "Update " + new Date(state.cryptoLastFetch).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) : "";
 
   const qText = (state.cryptoSearch || "").trim().toLowerCase();
   const holdingsEl = document.getElementById("cryptoHoldingsList");
@@ -4520,13 +4975,13 @@ function renderCrypto() {
         const cost = h.quantity * h.avgBuyPriceIdr;
         const hpnl = val - cost;
         const up = hpnl >= 0;
-        const accent = meta ? meta.accent : "#8E5BD8";
+        const accent = meta ? meta.accent : "#475569";
         return `
-          <button type="button" class="crypto-row" data-crypto-edit="${esc(h.id)}">
-            <span class="crypto-badge" style="background:${accent}">${esc(h.symbol.slice(0, 4))}</span>
+          <button type="button" class="crypto-row" data-crypto-open="${esc(h.coinId)}">
+            <span class="crypto-badge" style="background:${accent}1A;color:${accent}">${esc(h.symbol.slice(0, 4))}</span>
             <div class="crypto-meta">
               <b>${esc(h.name || h.symbol)}</b>
-              <small>${h.quantity} ${esc(h.symbol)} · Beli ${esc(fmtRp(h.avgBuyPriceIdr))}</small>
+              <small>${h.quantity} ${esc(h.symbol)} · Avg ${esc(fmtCryptoRp(h.avgBuyPriceIdr))}</small>
             </div>
             <div class="crypto-right">
               <div class="crypto-val">${esc(fmtRp(val))}</div>
@@ -4543,18 +4998,292 @@ function renderCrypto() {
     const pct = q ? q.change24hPct : 0;
     const up = pct >= 0;
     return `
-      <button type="button" class="crypto-row" data-crypto-add-coin="${esc(c.coinId)}">
-        <span class="crypto-badge" style="background:${c.accent}">${esc(c.symbol.slice(0, 4))}</span>
+      <button type="button" class="crypto-row" data-crypto-open="${esc(c.coinId)}">
+        <span class="crypto-badge" style="background:${c.accent}1A;color:${c.accent}">${esc(c.symbol.slice(0, 4))}</span>
         <div class="crypto-meta">
-          <b>${esc(c.name)} <span style="color:var(--muted);font-weight:700">(${esc(c.symbol)})</span></b>
-          <small>${q ? esc(q.source) : "Ketuk untuk muat harga / catat aset"}</small>
+          <b>${esc(c.name)}</b>
+          <small>${esc(c.symbol)}${q && q.source ? ` · ${esc(q.source)}` : ""}</small>
         </div>
         <div class="crypto-right">
           <div class="crypto-val">${price > 0 ? esc(fmtCryptoRp(price)) : "—"}</div>
-          <div class="crypto-pnl ${up ? "up" : "down"}">${price > 0 ? `${up ? "+" : ""}${pct.toFixed(2)}% (24j)` : "Live"}</div>
+          <div class="crypto-pnl ${up ? "up" : "down"}">${price > 0 ? `${up ? "+" : ""}${pct.toFixed(2)}%` : "Grafik ›"}</div>
         </div>
       </button>`;
   }).join("");
+}
+
+function openCryptoDetailSheet(coinId) {
+  const catalog = window.CatalystCatalog ? window.CatalystCatalog.POPULAR_CRYPTO_CATALOG : [];
+  const meta = catalog.find((c) => c.coinId === coinId) ||
+    (window.CatalystCatalog ? window.CatalystCatalog.findCryptoMeta(coinId, coinId) : null) ||
+    { coinId, symbol: String(coinId || "").toUpperCase().slice(0, 6), name: coinId, accent: "#475569" };
+  const holding = state.crypto.find((h) => sameText(h.coinId, coinId)) || null;
+  const quote = state.cryptoQuotes[coinId] || null;
+  let activeDays = 1;
+  let points = [];
+  let selectedIdx = null;
+  let loadingChart = true;
+
+  const ranges = [
+    { days: 1, label: "24J" },
+    { days: 7, label: "7H" },
+    { days: 30, label: "30H" },
+    { days: 90, label: "90H" },
+    { days: 365, label: "1T" },
+  ];
+
+  const html = `
+    <div id="cryptoDetailRoot">
+      <div class="crypto-detail-head">
+        <div class="crypto-detail-coin">
+          <span class="crypto-badge" style="background:${meta.accent}1A;color:${meta.accent}">${esc(meta.symbol.slice(0, 4))}</span>
+          <div>
+            <b style="display:block;font-size:15.5px">${esc(meta.name)}</b>
+            <small style="color:var(--muted);font-weight:700">${esc(meta.symbol)} · IDR${quote && quote.source ? ` · ${esc(quote.source)}` : ""}</small>
+          </div>
+        </div>
+        <button type="button" class="btn btn-soft btn-sm" id="cdActionHoldingBtn">${holding ? "Ubah Aset" : "+ Catat Aset"}</button>
+      </div>
+      <div class="crypto-detail-price" id="cdPrice">${quote && quote.priceIdr > 0 ? esc(fmtCryptoRp(quote.priceIdr)) : "—"}</div>
+      <div class="crypto-detail-delta-row">
+        <span id="cdDelta" class="crypto-pnl ${(quote && quote.change24hPct >= 0) ? "up" : "down"}">${quote ? `${quote.change24hPct >= 0 ? "+" : ""}${quote.change24hPct.toFixed(2)}% (24J)` : "Memuat..."}</span>
+        <button type="button" class="crypto-live-btn hidden" id="cdLiveBtn">Live</button>
+      </div>
+      <div class="crypto-chart-stage" id="cdChartStage">
+        <canvas class="crypto-chart-canvas" id="cdChartCanvas"></canvas>
+        <div class="crypto-chart-tip hidden" id="cdChartTip"></div>
+      </div>
+      <div class="crypto-chart-hint" id="cdChartHint">Geser atau sentuh grafik untuk melihat harga &amp; jam tepatnya</div>
+      <div class="crypto-range-tabs" id="cdRangeTabs">
+        ${ranges.map((r) => `<button type="button" class="crypto-range-btn ${r.days === activeDays ? "active" : ""}" data-cd-days="${r.days}">${r.label}</button>`).join("")}
+      </div>
+      <div class="crypto-stat-grid">
+        <div class="crypto-stat-cell"><span>Tertinggi 24J</span><b>${quote && quote.high24hIdr > 0 ? esc(fmtCryptoRp(quote.high24hIdr)) : "—"}</b></div>
+        <div class="crypto-stat-cell"><span>Terendah 24J</span><b>${quote && quote.low24hIdr > 0 ? esc(fmtCryptoRp(quote.low24hIdr)) : "—"}</b></div>
+      </div>
+      ${holding ? (() => {
+        const curP = quote && quote.priceIdr > 0 ? quote.priceIdr : holding.avgBuyPriceIdr;
+        const val = holding.quantity * curP;
+        const pnl = val - holding.quantity * holding.avgBuyPriceIdr;
+        const up = pnl >= 0;
+        return `
+          <div class="crypto-stat-grid">
+            <div class="crypto-stat-cell"><span>Kepemilikan (${esc(holding.symbol)})</span><b>${holding.quantity} ${esc(holding.symbol)}</b></div>
+            <div class="crypto-stat-cell"><span>Nilai &amp; PnL</span><b class="${up ? "amt-in" : "amt-out"}">${esc(fmtRp(val))} (${up ? "+" : "-"}${esc(fmtRp(Math.abs(pnl)))})</b></div>
+          </div>`;
+      })() : ""}
+    </div>`;
+
+  openSheet(`${meta.symbol} · ${meta.name}`, html, (body) => {
+    const priceEl = body.querySelector("#cdPrice");
+    const deltaEl = body.querySelector("#cdDelta");
+    const liveBtn = body.querySelector("#cdLiveBtn");
+    const stage = body.querySelector("#cdChartStage");
+    const canvas = body.querySelector("#cdChartCanvas");
+    const tipEl = body.querySelector("#cdChartTip");
+    const hintEl = body.querySelector("#cdChartHint");
+
+    body.querySelector("#cdActionHoldingBtn").addEventListener("click", () => {
+      if (holding) openCryptoForm(holding);
+      else openCryptoForm(null, coinId);
+    });
+
+    const updateReadout = () => {
+      const firstPrice = points.length >= 2 ? points[0].price : (quote ? quote.priceIdr : 0);
+      const lastPrice = points.length >= 2 ? points[points.length - 1].price : (quote ? quote.priceIdr : 0);
+      if (selectedIdx !== null && points[selectedIdx]) {
+        const pt = points[selectedIdx];
+        const diff = pt.price - firstPrice;
+        const pct = firstPrice > 0 ? (diff / firstPrice) * 100 : 0;
+        const up = diff >= 0;
+        priceEl.textContent = fmtCryptoRp(pt.price);
+        deltaEl.className = `crypto-pnl ${up ? "up" : "down"}`;
+        deltaEl.textContent = `${up ? "+" : ""}${pct.toFixed(2)}% · ${formatCryptoChartTimeWeb(pt.ts, activeDays)}`;
+        liveBtn.classList.remove("hidden");
+      } else {
+        const liveP = (quote && quote.priceIdr > 0) ? quote.priceIdr : lastPrice;
+        const diff = points.length >= 2 ? (lastPrice - firstPrice) : 0;
+        const pct = points.length >= 2 && firstPrice > 0 ? (diff / firstPrice) * 100 : (quote ? quote.change24hPct : 0);
+        const up = pct >= 0;
+        priceEl.textContent = liveP > 0 ? fmtCryptoRp(liveP) : "—";
+        deltaEl.className = `crypto-pnl ${up ? "up" : "down"}`;
+        const lbl = (ranges.find((r) => r.days === activeDays) || {}).label || "24J";
+        deltaEl.textContent = `${up ? "+" : ""}${pct.toFixed(2)}% (${lbl})`;
+        liveBtn.classList.add("hidden");
+      }
+    };
+
+    const drawChart = () => {
+      const dpr = Math.max(1, window.devicePixelRatio || 1);
+      const rect = stage.getBoundingClientRect();
+      const w = Math.max(240, Math.floor(rect.width || 320));
+      const h = Math.max(180, Math.floor(rect.height || 224));
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      const ctx = canvas.getContext("2d");
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, w, h);
+
+      if (loadingChart) {
+        ctx.fillStyle = cssVar("--muted") || "#64748B";
+        ctx.font = "600 12.5px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("Memuat data grafik...", w / 2, h / 2);
+        tipEl.classList.add("hidden");
+        return;
+      }
+      if (points.length < 2) {
+        ctx.fillStyle = cssVar("--muted") || "#64748B";
+        ctx.font = "600 12.5px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("Data grafik tidak tersedia saat ini", w / 2, h / 2);
+        tipEl.classList.add("hidden");
+        return;
+      }
+
+      const padTop = 34;
+      const padBot = 18;
+      const padX = 10;
+      const plotW = w - padX * 2;
+      const plotH = h - padTop - padBot;
+
+      let minP = Infinity;
+      let maxP = -Infinity;
+      for (const p of points) {
+        if (p.price < minP) minP = p.price;
+        if (p.price > maxP) maxP = p.price;
+      }
+      const span = Math.max(maxP - minP, maxP * 0.001, 1);
+      const xOf = (i) => padX + (i / (points.length - 1)) * plotW;
+      const yOf = (val) => padTop + (1 - (val - minP) / span) * plotH;
+
+      const refY = yOf(points[0].price);
+      const endVal = selectedIdx !== null && points[selectedIdx] ? points[selectedIdx].price : points[points.length - 1].price;
+      const up = endVal >= points[0].price;
+      const stroke = up ? "#059669" : "#E11D48";
+      const fillTop = up ? "rgba(5, 150, 105, 0.16)" : "rgba(225, 29, 72, 0.16)";
+      const fillBot = up ? "rgba(5, 150, 105, 0.0)" : "rgba(225, 29, 72, 0.0)";
+
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.45)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(padX, refY);
+      ctx.lineTo(w - padX, refY);
+      ctx.stroke();
+      ctx.restore();
+
+      const grad = ctx.createLinearGradient(0, padTop, 0, h - padBot);
+      grad.addColorStop(0, fillTop);
+      grad.addColorStop(1, fillBot);
+      ctx.beginPath();
+      ctx.moveTo(xOf(0), yOf(points[0].price));
+      for (let i = 1; i < points.length; i++) ctx.lineTo(xOf(i), yOf(points[i].price));
+      ctx.lineTo(xOf(points.length - 1), h - padBot);
+      ctx.lineTo(xOf(0), h - padBot);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(xOf(0), yOf(points[0].price));
+      for (let i = 1; i < points.length; i++) ctx.lineTo(xOf(i), yOf(points[i].price));
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 2.2;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.stroke();
+
+      if (selectedIdx !== null && points[selectedIdx]) {
+        const pt = points[selectedIdx];
+        const cx = xOf(selectedIdx);
+        const cy = yOf(pt.price);
+
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = "rgba(100, 116, 139, 0.7)";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(cx, padTop - 8);
+        ctx.lineTo(cx, h - padBot);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.beginPath();
+        ctx.arc(cx, cy, 5.5, 0, Math.PI * 2);
+        ctx.fillStyle = stroke;
+        ctx.fill();
+        ctx.lineWidth = 2.2;
+        ctx.strokeStyle = "#ffffff";
+        ctx.stroke();
+
+        tipEl.textContent = formatCryptoChartTimeWeb(pt.ts, activeDays);
+        tipEl.classList.remove("hidden");
+        const tipW = tipEl.offsetWidth || 96;
+        const left = clamp(cx - tipW / 2, 6, Math.max(6, w - tipW - 6));
+        tipEl.style.left = `${left}px`;
+      } else {
+        tipEl.classList.add("hidden");
+      }
+    };
+
+    const scrubAtClientX = (clientX) => {
+      if (points.length < 2) return;
+      const rect = canvas.getBoundingClientRect();
+      const frac = clamp((clientX - rect.left - 10) / Math.max(1, rect.width - 20), 0, 1);
+      const nextIdx = Math.round(frac * (points.length - 1));
+      if (nextIdx !== selectedIdx) {
+        selectedIdx = nextIdx;
+        updateReadout();
+        drawChart();
+      }
+    };
+
+    let dragging = false;
+    canvas.addEventListener("pointerdown", (e) => {
+      dragging = true;
+      try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+      scrubAtClientX(e.clientX);
+    });
+    canvas.addEventListener("pointermove", (e) => {
+      if (dragging || e.pointerType === "mouse") scrubAtClientX(e.clientX);
+    });
+    canvas.addEventListener("pointerup", () => { dragging = false; });
+    canvas.addEventListener("pointerleave", (e) => {
+      if (!dragging && e.pointerType === "mouse") {
+        selectedIdx = null;
+        updateReadout();
+        drawChart();
+      }
+    });
+    liveBtn.addEventListener("click", () => {
+      selectedIdx = null;
+      updateReadout();
+      drawChart();
+    });
+
+    const loadRange = async (days) => {
+      activeDays = days;
+      selectedIdx = null;
+      loadingChart = true;
+      body.querySelectorAll("[data-cd-days]").forEach((b) => b.classList.toggle("active", Number(b.dataset.cdDays) === days));
+      drawChart();
+      const loaded = await fetchCryptoChartWeb(coinId, days);
+      if (activeDays !== days) return;
+      points = loaded;
+      loadingChart = false;
+      if (hintEl) hintEl.textContent = points.length >= 2 ? "Geser atau sentuh grafik untuk melihat harga & jam tepatnya" : "Grafik offline";
+      updateReadout();
+      drawChart();
+    };
+
+    body.querySelectorAll("[data-cd-days]").forEach((b) => b.addEventListener("click", () => {
+      loadRange(Number(b.dataset.cdDays) || 1);
+    }));
+
+    loadRange(1);
+  }, { wide: true });
 }
 
 function openCryptoForm(item = null, presetCoinId = null) {
@@ -5090,7 +5819,7 @@ function renderBudgets() {
       return `
         <button class="prog-item" type="button" data-budget="${esc(v.b.id)}">
           <div class="prog-top">
-            <span class="emo" style="--c:${cs.c};--cbg:${cs.bg}" aria-hidden="true">${cs.emoji}</span>
+            <span class="emo" style="--c:${cs.c};--cbg:${cs.bg}" aria-hidden="true">${categoryIconHtml(v.b.kategori, 18)}</span>
             <span class="prog-name">${esc(v.b.kategori)}</span>
             <span class="prog-pct" style="color:${STATUS_COLOR[v.status]}">${Math.round(v.pct)}%</span>
           </div>
@@ -5170,7 +5899,7 @@ function renderRecurring() {
     const next = upcomingRun(r);
     return `
       <div class="rec-item ${r.enabled === false ? "disabled" : ""}">
-        <span class="tx-ico" style="--c:${cs.c};--cbg:${cs.bg}" aria-hidden="true">${cs.emoji}</span>
+        <span class="tx-ico" style="--c:${cs.c};--cbg:${cs.bg}" aria-hidden="true">${categoryIconHtml(r.kategori, 20)}</span>
         <div class="rec-main" data-recurring="${esc(r.id)}" role="button" tabindex="0" aria-label="Ubah ${esc(r.merchant || r.kategori)}">
           <div class="rec-title">${esc(r.merchant || r.kategori || "Transaksi berulang")}</div>
           <div class="rec-sub">${esc(describeSchedule(r))} · ${esc(r.akun || "Tunai")}</div>
@@ -7500,7 +8229,14 @@ function bindPickGroup(root, id, onChange) {
     onChange(btn.dataset.value);
   });
 }
-function categoryItems() { return CATEGORY_LIST.map((c) => ({ value: c, emoji: categoryStyle(c).emoji })); }
+function categoryItems() {
+  return allCategoryNamesWeb().map((c) => {
+    const st = categoryStyle(c);
+    return st.svgPath
+      ? { value: c, logoHtml: `<span class="emo" style="display:inline-flex;align-items:center" aria-hidden="true">${categoryIconHtml(c, 15)}</span>` }
+      : { value: c, emoji: st.emoji };
+  });
+}
 function accountItems(names = allAccountNames()) {
   return names.map((a) => ({ value: a, isAccount: true, logoHtml: accountLogoHtml(a, 18) }));
 }
@@ -7541,7 +8277,7 @@ function normalizeAiParsedTx(rawObj, fallbackText = "", sumber = "scan-ai") {
   const matchedWallet = matchWalletWeb(obj.akun) || matchWalletWeb(fallbackText) || (obj.akun ? String(obj.akun).trim() : "");
   const rawTotal = Number(String(obj.total || 0).replace(/[^\d.]/g, "")) || 0;
   const tipe = sameText(obj.tipe, "Pemasukan") ? "Pemasukan" : "Pengeluaran";
-  const kat = CATEGORY_LIST.find((c) => sameText(c, obj.kategori)) || (tipe === "Pemasukan" ? "Gaji" : "Lainnya");
+  const kat = allCategoryNamesWeb().find((c) => sameText(c, obj.kategori)) || (tipe === "Pemasukan" ? "Gaji" : "Lainnya");
   const tgl = parseIso(obj.tanggal) ? String(obj.tanggal).trim() : todayIso();
   return {
     id: uuid(),
@@ -8225,7 +8961,13 @@ function openTxForm({ tx = null, tipe = "Pengeluaran", prefill = null, akun = nu
         <button type="button" class="type-btn in ${f.tipe === "Pemasukan" ? "active" : ""}" data-tipe="Pemasukan">🔺 Pemasukan</button>
       </div>
       ${amountFieldHtml("fAmount", seed ? seed.jumlah : 0, "Jumlah", "f-amount")}
-      <div class="field f-cat"><span class="field-label">Kategori</span>${pickGroup("fCat", categoryItems(), f.kategori)}</div>
+      <div class="field f-cat">
+        <div class="acct-picker-head">
+          <span class="field-label" style="margin:0">Kategori</span>
+          <button type="button" class="btn-plus-mini" id="fAddCatBtn" title="Tambah kategori custom (Logo AI)" aria-label="Tambah kategori custom">+</button>
+        </div>
+        ${pickGroup("fCat", categoryItems(), f.kategori)}
+      </div>
       <div class="field f-acct">
         <div class="acct-picker-head">
           <span class="field-label" style="margin:0">Akun</span>
@@ -8274,6 +9016,31 @@ function openTxForm({ tx = null, tipe = "Pengeluaran", prefill = null, akun = nu
       document.getElementById("sheetTitle").textContent = isEdit ? "Ubah transaksi ✏️" : (f.tipe === "Pemasukan" ? "Catat pemasukan 💰" : "Catat pengeluaran 🛍️");
     }));
     bindPickGroup(body, "fCat", (v) => { f.kategori = v; f.kategoriTouched = true; });
+    const addCatBtn = body.querySelector("#fAddCatBtn");
+    if (addCatBtn) {
+      addCatBtn.addEventListener("click", () => {
+        openCustomCategorySheet({
+          onSelect: (chosenCat) => {
+            openTxForm({
+              tx,
+              tipe: f.tipe,
+              prefill: {
+                id: f.id,
+                tipe: f.tipe,
+                kategori: chosenCat,
+                akun: f.akun,
+                merchant: merchantInput.value,
+                deskripsi: body.querySelector("#fDesc").value,
+                jumlah: readAmount(amount),
+                tanggal: body.querySelector("#fDate").value,
+                jam: body.querySelector("#fTime").value,
+                sumber: seed && seed.sumber ? seed.sumber : undefined,
+              },
+            });
+          },
+        });
+      });
+    }
     bindPickGroup(body, "fAkun", (v) => { f.akun = v; updateSaldo(); });
     const addAcctBtn = body.querySelector("#fAddAcctBtn");
     if (addAcctBtn) {
@@ -8524,7 +9291,7 @@ function openTxDetail(tx) {
 
   const html = `
     <div class="tx-detail-hero">
-      <div class="tx-detail-ico" style="--c:${cs.c};--cbg:${cs.bg}" aria-hidden="true">${cs.emoji}</div>
+      <div class="tx-detail-ico" style="--c:${cs.c};--cbg:${cs.bg}" aria-hidden="true">${categoryIconHtml(isTrf ? "Transfer" : tx.kategori, 28)}</div>
       <div><span class="badge ${badgeCls}">${badgeText}</span></div>
       <div class="tx-detail-amt ${amtCls}">${esc(amtText)}</div>
       <div class="tx-detail-title">${esc(title)}</div>
@@ -8556,13 +9323,20 @@ function openBudgetForm(budget = null) {
   const isEdit = !!budget;
   const bulanDefault = isEdit ? budget.bulan : state.budgetMonth;
   const used = (ym) => state.budgets.filter((b) => b.bulan === ym && (!isEdit || b.id !== budget.id));
-  const free = CATEGORY_LIST.filter((c) => !used(bulanDefault).some((b) => sameText(b.kategori, c)));
-  const f = { kategori: isEdit ? budget.kategori : (free[0] || CATEGORY_LIST[0]) };
+  const allCats = allCategoryNamesWeb();
+  const free = allCats.filter((c) => !used(bulanDefault).some((b) => sameText(b.kategori, c)));
+  const f = { kategori: isEdit ? budget.kategori : (free[0] || allCats[0]) };
   const html = `
     <form class="form" id="bForm" novalidate>
       ${isEdit
         ? `<div class="form-note">🧮 <span>Budget <b>${esc(budget.kategori)}</b> untuk <b>${esc(monthLabel(budget.bulan))}</b>. Kategori &amp; bulan tidak bisa diubah (sama seperti di aplikasi).</span></div>`
-        : `<div class="field"><span class="field-label">Kategori</span>${pickGroup("bCat", categoryItems(), f.kategori)}</div>
+        : `<div class="field">
+             <div class="acct-picker-head">
+               <span class="field-label" style="margin:0">Kategori</span>
+               <button type="button" class="btn-plus-mini" id="bAddCatBtn" title="Tambah kategori custom (Logo AI)" aria-label="Tambah kategori custom">+</button>
+             </div>
+             ${pickGroup("bCat", categoryItems(), f.kategori)}
+           </div>
            <label class="field"><span class="field-label">Bulan</span><input type="month" id="bMonth" value="${esc(bulanDefault)}" required /></label>`}
       ${amountFieldHtml("bLimit", isEdit ? budget.limitAmount : 0, "Batas pengeluaran per bulan")}
       ${isEdit ? `<div class="hint">Terpakai: <b>${esc(fmtRp(budgetView(budget).spent))}</b></div>` : ""}
@@ -8576,7 +9350,11 @@ function openBudgetForm(budget = null) {
     const form = body.querySelector("#bForm");
     const limitInput = body.querySelector("#bLimit");
     bindAmountInput(limitInput);
-    if (!isEdit) bindPickGroup(body, "bCat", (v) => { f.kategori = v; });
+    if (!isEdit) {
+      bindPickGroup(body, "bCat", (v) => { f.kategori = v; });
+      const bAddCat = body.querySelector("#bAddCatBtn");
+      if (bAddCat) bAddCat.addEventListener("click", () => openCustomCategorySheet({ onSelect: () => openBudgetForm(null) }));
+    }
 
     if (isEdit) {
       body.querySelector("#bDelete").addEventListener("click", async (e) => {
@@ -8791,7 +9569,13 @@ function openRecurringForm(rule = null) {
       </div>
       ${amountFieldHtml("rAmount", isEdit ? rule.jumlah : 0)}
       <label class="field"><span class="field-label">Nama</span><input id="rMerchant" maxlength="80" placeholder="mis. Gaji, Netflix, Listrik PLN" value="${esc(isEdit ? rule.merchant : "")}" autocomplete="off" /></label>
-      <div class="field"><span class="field-label">Kategori</span>${pickGroup("rCat", categoryItems(), f.kategori)}</div>
+      <div class="field">
+        <div class="acct-picker-head">
+          <span class="field-label" style="margin:0">Kategori</span>
+          <button type="button" class="btn-plus-mini" id="rAddCatBtn" title="Tambah kategori custom (Logo AI)" aria-label="Tambah kategori custom">+</button>
+        </div>
+        ${pickGroup("rCat", categoryItems(), f.kategori)}
+      </div>
       <div class="field"><span class="field-label">Akun</span>${pickGroup("rAkun", accountItems(), f.akun)}</div>
       ${isEdit ? `<div class="form-note">📅 <span>Jadwal: <b>${esc(describeSchedule(rule))}</b>${upcomingRun(rule) ? ` · berikutnya <b>${esc(dateLabel(upcomingRun(rule), true))}</b>` : ""}.
         Untuk mengganti jadwal, hapus lalu buat jadwal baru (HP menyimpan urutan jadwalnya sendiri).</span></div>` : ""}
@@ -8822,6 +9606,8 @@ function openRecurringForm(rule = null) {
     const moySelect = body.querySelector("#rMonthOfYear");
     bindAmountInput(amount);
 
+    const rAddCat = body.querySelector("#rAddCatBtn");
+    if (rAddCat) rAddCat.addEventListener("click", () => openCustomCategorySheet({ onSelect: () => openRecurringForm(rule) }));
     const sync = () => {
       body.querySelector("#rWeekly").classList.toggle("hidden", f.freq !== "WEEKLY");
       body.querySelector("#rDayRow").classList.toggle("hidden", !(f.freq === "MONTHLY" || f.freq === "YEARLY"));
@@ -10322,7 +11108,7 @@ function bindEvents() {
       if (homeFilterMenuEl) homeFilterMenuEl.classList.add("hidden");
       return renderHome();
     }
-    const el = target.closest("[data-tab],[data-goto],[data-tx],[data-env-id],[data-gift-id],[data-env-tab],[data-env-sort],[data-env-reply],[data-env-export],[data-biz-tab],[data-biz-month],[data-biz-filter],[data-biz-tx],[data-biz-export],[data-mode-pill],[data-open-wallet],[data-debt-tab],[data-debt-filter],[data-debt-pay],[data-debt-history],[data-debt-edit],[data-debt-del],[data-filter-kind],[data-month],[data-budget-month],[data-budget],[data-goal-edit],[data-goal-tabung],[data-recurring],[data-download],[data-theme-pick],[data-action],[data-sheet-close],[data-gran],[data-stats-tab],[data-chart-type],[data-cat-kind],[data-heat-day],[data-add],[data-crypto-edit],[data-crypto-add-coin]");
+    const el = target.closest("[data-tab],[data-goto],[data-tx],[data-env-id],[data-gift-id],[data-env-tab],[data-env-sort],[data-env-reply],[data-env-export],[data-biz-tab],[data-biz-month],[data-biz-filter],[data-biz-tx],[data-biz-export],[data-mode-pill],[data-open-wallet],[data-debt-tab],[data-debt-filter],[data-debt-pay],[data-debt-history],[data-debt-edit],[data-debt-del],[data-filter-kind],[data-month],[data-budget-month],[data-budget],[data-goal-edit],[data-goal-tabung],[data-recurring],[data-download],[data-theme-pick],[data-action],[data-sheet-close],[data-gran],[data-stats-tab],[data-chart-type],[data-cat-kind],[data-heat-day],[data-add],[data-crypto-open],[data-crypto-edit],[data-crypto-add-coin]");
     if (!el) return;
     const d = el.dataset;
     if (d.sheetClose !== undefined) return closeSheet();
@@ -10359,6 +11145,7 @@ function bindEvents() {
       if (d.add === "envelope") return state.envTab === "out" ? openGiftForm() : openEnvelopeForm();
       return openTxForm({ tipe: d.add });
     }
+    if (d.cryptoOpen) return openCryptoDetailSheet(d.cryptoOpen);
     if (d.cryptoEdit) { const item = state.crypto.find((x) => x.id === d.cryptoEdit); return item && openCryptoForm(item); }
     if (d.cryptoAddCoin) return openCryptoForm(null, d.cryptoAddCoin);
     if (d.envId) { const env = state.envelopes.find((x) => x.id === d.envId); return env && openEnvelopeDetail(env); }
