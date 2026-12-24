@@ -1,7 +1,7 @@
 {
-  "versionCode": 24,
-  "versionName": "3.8.5",
-  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.8.5-release.apk",
-  "releaseNotes": "Pembaruan v3.8.5: (1) Custom kategori baru lewat tombol + dengan logo vektor otomatis dari Gemini AI yang tersimpan permanen di Cloud agar tidak digenerate ulang, (2) Penyesuaian saldo langsung untuk setiap kantong di Kantong Bank & Deposito, (3) Tampilan menu Crypto lebih bersih profesional dengan grafik interaktif yang bisa digeser untuk melihat harga & jam persis saat naik/turun, dan (4) Redesign UI Kunci Aplikasi (PIN & Biometrik) yang lebih rapi dan adaptif.",
+  "versionCode": 25,
+  "versionName": "3.8.6",
+  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.8.6-release.apk",
+  "releaseNotes": "Pembaruan v3.8.6: mengembalikan tampilan layar Kunci Aplikasi seperti sebelumnya serta memperbarui UI kolom pengaturan PIN (Buat PIN, Ganti PIN, & Nonaktifkan PIN) di Pengaturan dengan 6 kotak digit modern, toggle tampilkan angka, animasi getar saat salah, dan keypad angka langsung.",
   "publishedAt": "2026-12-24"
 }
