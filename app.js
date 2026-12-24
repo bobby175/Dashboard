@@ -11,8 +11,8 @@
  */
 "use strict";
 
-const APP_VERSION = "3.8.3";
-const APK_FILENAME = "Catalyst-v3.8.3-release.apk";
+const APP_VERSION = "3.8.3-test";
+const APK_FILENAME = "Catalyst-v3.8.3-test-release.apk";
 const APK_SIZE_LABEL = "~37,1 MB";
 function apkDownloadUrl() {
   return (typeof window !== "undefined" && window.CATALYST_APK_URL && String(window.CATALYST_APK_URL).trim())
