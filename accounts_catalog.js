@@ -227,16 +227,16 @@
     bankjatim: { mode: "solid-dark", start: "#003E2F", end: "#01684F" },
     sakuku: { mode: "solid-dark", start: "#869AAE", end: "#4D6D82" },
     neobank: { mode: "solid-light", start: "#FFD401", end: "#F0BE00" },
+    panin: { mode: "solid-dark", start: "#FF0D16", end: "#CC0A12" },
+    permata: { mode: "solid-dark", start: "#0065FF", end: "#0052CC" },
   };
 
   function cardTheme(name) {
     const s = findAccount(name);
     const key = String(s.logoKey || "").toLowerCase();
     if (LOGO_CARD_THEMES[key]) return LOGO_CARD_THEMES[key];
-    if (key && !NON_IMAGE_KEYS.has(key)) {
-      return { mode: "solid-white", start: "#FFFFFF", end: "#FFFFFF" };
-    }
-    return { mode: "tinted", start: s.bg || "#E2E8F0", end: s.bg || "#E2E8F0" };
+    const brandColor = s.tint || "#6366F1";
+    return { mode: "soft", start: brandColor, end: brandColor };
   }
 
   function logoHtml(name, sizePx = 36, opts = {}) {

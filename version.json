@@ -1,7 +1,7 @@
 {
-  "versionCode": 18,
-  "versionName": "3.8.0",
-  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.8.0-release.apk",
-  "releaseNotes": "Pembaruan v3.8.0: pop-up Penyesuaian Saldo lebih luwes & modern, Mode Bisnis kini aktif penuh dengan Kas & Transaksi Usaha (Penjualan, Biaya/HPP, Modal, Prive) serta Laporan Laba Rugi bulanan (PDF/CSV), dan status koneksi Sheet di bawah judul Mode Bisnis dapat diklik langsung untuk ganti Utama / Custom.",
-  "publishedAt": "2026-12-23"
+  "versionCode": 19,
+  "versionName": "3.8.1",
+  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.8.1-release.apk",
+  "releaseNotes": "Pembaruan v3.8.1: seluruh 54 kartu bank & e-wallet (termasuk SeaBank, ShopeePay, Blu, BSI, Jenius, Panin, Permata, dll.) kini seragam memakai gradasi warna brand masing-masing dengan tata letak kartu dompet baru.",
+  "publishedAt": "2026-12-24"
 }

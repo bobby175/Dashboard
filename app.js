@@ -11,8 +11,8 @@
  */
 "use strict";
 
-const APP_VERSION = "3.8.0";
-const APK_FILENAME = "Catalyst-v3.8.0-release.apk";
+const APP_VERSION = "3.8.1";
+const APK_FILENAME = "Catalyst-v3.8.1-release.apk";
 const APK_SIZE_LABEL = "~37,1 MB";
 function apkDownloadUrl() {
   return (typeof window !== "undefined" && window.CATALYST_APK_URL && String(window.CATALYST_APK_URL).trim())
@@ -2147,8 +2147,8 @@ function renderAccounts() {
     const isVaultPrimary = (vMeta && Number(vMeta.pocketCount) >= 3) || isKrom;
     const theme = window.CatalystCatalog && window.CatalystCatalog.cardTheme
       ? window.CatalystCatalog.cardTheme(name)
-      : { mode: "tinted", start: "", end: "" };
-    const cardMode = isVaultPrimary ? "primary" : (theme.mode === "solid-white" ? "white" : "soft");
+      : { mode: "soft", start: "", end: "" };
+    const cardMode = isVaultPrimary ? "primary" : "soft";
     const cardCls = `acct acct-${cardMode}`;
     const pStart = isKrom ? "#6A4FE0" : (theme.start || "");
     const pEnd = isKrom ? "#421C94" : (theme.end || "");
