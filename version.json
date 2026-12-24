@@ -1,7 +1,7 @@
 {
-  "versionCode": 19,
-  "versionName": "3.8.1",
-  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.8.1-release.apk",
-  "releaseNotes": "Pembaruan v3.8.1: seluruh 54 kartu bank & e-wallet (termasuk SeaBank, ShopeePay, Blu, BSI, Jenius, Panin, Permata, dll.) kini seragam memakai gradasi warna brand masing-masing dengan tata letak kartu dompet baru.",
+  "versionCode": 20,
+  "versionName": "3.8.2",
+  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.8.2-release.apk",
+  "releaseNotes": "Pembaruan v3.8.2: tampilan Dompet & Akun kini lebih ringkas sehingga menampilkan 3 kartu atau lebih secara bersamaan di layar (dengan ukuran nominal adaptif agar saldo ratusan juta tetap utuh).",
   "publishedAt": "2026-12-24"
 }

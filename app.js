@@ -11,8 +11,8 @@
  */
 "use strict";
 
-const APP_VERSION = "3.8.1";
-const APK_FILENAME = "Catalyst-v3.8.1-release.apk";
+const APP_VERSION = "3.8.2";
+const APK_FILENAME = "Catalyst-v3.8.2-release.apk";
 const APK_SIZE_LABEL = "~37,1 MB";
 function apkDownloadUrl() {
   return (typeof window !== "undefined" && window.CATALYST_APK_URL && String(window.CATALYST_APK_URL).trim())
@@ -2153,17 +2153,17 @@ function renderAccounts() {
     const pStart = isKrom ? "#6A4FE0" : (theme.start || "");
     const pEnd = isKrom ? "#421C94" : (theme.end || "");
     const cardVars = `${acctVars(name)};--card-s:${pStart};--card-e:${pEnd}`;
+    const valText = state.hide ? "Rp ••••" : fmtRpRaw(val);
+    const valSizeCls = valText.length >= 14 ? "xs" : (valText.length >= 12 ? "sm" : "");
     return `
       <button class="${cardCls}" style="${cardVars}" type="button" data-open-wallet="${esc(name)}">
         <div class="acct-main">
-          ${accountLogoHtml(name, 32, { seamless: isVaultPrimary })}
-          <div class="acct-info">
-            <div class="acct-name">${esc(name)}</div>
-            ${vBadge ? `<div class="acct-vault-tag">🏦 ${esc(vBadge)}</div>` : ""}
-          </div>
+          ${accountLogoHtml(name, 26, { seamless: isVaultPrimary })}
+          ${vBadge ? `<div class="acct-vault-tag">${esc(vBadge)}</div>` : ""}
         </div>
         <div class="acct-bottom">
-          <div class="acct-val ${val < 0 ? "neg" : ""}">${esc(fmtRp(val))}</div>
+          <div class="acct-name">${esc(name)}</div>
+          <div class="acct-val ${valSizeCls} ${val < 0 ? "neg" : ""}">${esc(valText)}</div>
           <div class="acct-bar"><span style="width:${ratio.toFixed(1)}%"></span></div>
         </div>
       </button>`;
