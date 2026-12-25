@@ -28,6 +28,8 @@ function isAndroidDevice() {
 const LS_KEY = "ck_dashboard_config_v1";
 const LS_HIDE = "ck_dashboard_hide";
 const LS_ACCOUNT_ORDER = "ck_dashboard_account_order";
+const LS_WEB_LOCK_CFG = "ck_dashboard_web_lock_v1";
+const SS_WEB_LOCK_UNLOCKED = "ck_dashboard_web_unlocked_v1";
 const LS_MONEY_ORDER = "ck_dashboard_money_order_v1";
 const LS_MONEY_HIDDEN = "ck_dashboard_money_hidden_v1";
 const LS_CUSTOM_CATEGORIES = "ck_dashboard_custom_categories_v1";
@@ -7780,6 +7782,21 @@ function renderSettings() {
       ${appsSectionHtml}
 
       <section class="card set-group">
+        <h3>🔐 Keamanan Web</h3>
+        <div class="set-row">
+          <span class="set-ico" style="background:rgba(160,79,214,0.12);color:#A04FD6"><svg class="ico"><use href="#i-lock"/></svg></span>
+          <div class="set-text">
+            <div class="set-title">Kunci Masuk Web <span class="set-pill-badge ${isWebLockEffectivelyEnabled() ? "active" : ""}" style="margin-left:4px">${esc(webLockStatusBadge())}</span></div>
+            <div class="set-sub">Minta PIN 6 digit atau Secret setiap kali web ditutup dan dibuka ulang.</div>
+          </div>
+          <div class="set-actions">
+            ${isWebLockEffectivelyEnabled() ? `<button class="btn btn-ghost btn-sm" type="button" data-action="lock-web-now">Kunci</button>` : ""}
+            <button class="btn btn-soft btn-sm" type="button" data-action="open-web-lock">Atur</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card set-group">
         <h3>🔗 Sinkronisasi &amp; Data</h3>
         ${!local || customBiz ? `
         <div class="set-row">
@@ -7810,6 +7827,17 @@ function renderSettings() {
         <div class="switch-text"><div class="switch-title">Notifikasi Telegram</div><div class="switch-sub">Kirim notifikasi saat catat transaksi dari web.</div></div>
         <label class="switch"><input type="checkbox" data-setting="notify" ${state.notify ? "checked" : ""} aria-label="Kirim notifikasi Telegram" /><span class="track"></span></label>
       </div>` : ""}
+      <div class="set-row">
+        <span class="set-ico" style="background:rgba(160,79,214,0.12);color:#A04FD6"><svg class="ico"><use href="#i-lock"/></svg></span>
+        <div class="set-text">
+          <div class="set-title">Kunci Masuk Web <span class="set-pill-badge ${isWebLockEffectivelyEnabled() ? "active" : ""}" style="margin-left:4px">${esc(webLockStatusBadge())}</span></div>
+          <div class="set-sub">Minta PIN 6 digit atau Secret saat web ditutup dan dibuka ulang.</div>
+        </div>
+        <div class="set-actions">
+          ${isWebLockEffectivelyEnabled() ? `<button class="btn btn-ghost btn-sm" type="button" data-action="lock-web-now">Kunci</button>` : ""}
+          <button class="btn btn-soft btn-sm" type="button" data-action="open-web-lock">Atur</button>
+        </div>
+      </div>
     </section>
 
     <section class="card set-group">
@@ -10349,10 +10377,12 @@ function startLocalMode({ keepCurrentData = false, message = "Mode Database Loka
     if (cache) applyData(cache);
   }
   saveCache();
+  markWebSessionUnlocked();
   showApp();
   render();
   updateOnline();
   updateInstallBanner();
+  syncWebLockQuickButtons();
   setStatus("Mode Lokal · Tersimpan di browser");
   if (message) toast(message);
 }
@@ -10743,8 +10773,10 @@ function connect(url, secret, telegram = null, envCfg = undefined, receptionMode
     debts: [], debtPayments: [], envelopes: [], gifts: [], crypto: [],
     bankPockets: [], bankDeposits: [], businessTransactions: [], loadedAt: 0,
   });
+  markWebSessionUnlocked();
   showApp();
   updateOnline();
+  syncWebLockQuickButtons();
   loadAll();
 }
 
@@ -10756,6 +10788,7 @@ function disconnect() {
   localStorage.removeItem(LS_BUSINESS_MODE);
   localStorage.removeItem(LS_BUSINESS_CFG);
   localStorage.removeItem(LS_MONEY_HIDDEN);
+  clearWebLockAll();
   Object.assign(state, {
     url: "", secret: "", localMode: false, telegram: null, envCfg: null, receptionMode: false,
     businessMode: false, bizCfg: null,
@@ -11425,6 +11458,8 @@ function bindEvents() {
       case "open-ai-finance": return openAiFinanceSheet();
       case "open-credit-cards": return openCreditCardSheet();
       case "open-block-rules": return openBlockRulesSheet();
+      case "open-web-lock": return openWebLockSettingsSheet();
+      case "lock-web-now": return lockWebNow();
       case "open-vault": return openBankVaultSheet(state.vaultBank || "Krom Bank");
       case "money-order": return openMoneyOrderSheet();
       case "add": return openAddMenu();
@@ -11500,6 +11535,7 @@ function bindEvents() {
   });
 
   document.addEventListener("keydown", (e) => {
+    if (isWebLockActive()) return;
     if (e.key === "Escape" && sheetOpen && document.getElementById("confirm").classList.contains("hidden")) closeSheet();
     if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches("[data-recurring][role=button], tr[data-tx]")) {
       e.preventDefault();
@@ -11682,41 +11718,50 @@ function init() {
     return;
   }
 
-  const cache = loadCache();
-  if (cache) {
-    applyData(cache);
-    state.loadedAt = cache.at || 0;
-    setStatus(isLocalMode()
-      ? "Mode Lokal · Tersimpan di browser"
-      : "Data tersimpan • " + new Date(cache.at).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }));
-  } else if (isLocalMode()) {
-    setStatus("Mode Lokal · Tersimpan di browser");
-  }
-  showApp();
-  render();
-  updateOnline();
-  updateInstallBanner();
-  if (isLocalMode() && !(state.envCfg && state.envCfg.url)) {
-    handleShortcut();
+  const finishBoot = () => {
+    const cache = loadCache();
+    if (cache) {
+      applyData(cache);
+      state.loadedAt = cache.at || 0;
+      setStatus(isLocalMode()
+        ? "Mode Lokal · Tersimpan di browser"
+        : "Data tersimpan • " + new Date(cache.at).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }));
+    } else if (isLocalMode()) {
+      setStatus("Mode Lokal · Tersimpan di browser");
+    }
+    showApp();
+    render();
+    updateOnline();
+    updateInstallBanner();
+    syncWebLockQuickButtons();
+    if (isLocalMode() && !(state.envCfg && state.envCfg.url)) {
+      handleShortcut();
+    } else {
+      const loading = loadAll({ silent: !!cache });
+      // Shortcut ikon (Catat Pengeluaran, dll): tunggu data kalau belum ada cache, supaya saldo akurat
+      if (cache) handleShortcut(); else loading.then(handleShortcut);
+    }
+    // Auto-sync berkala ringan setiap 45 detik saat tab aktif & tidak sedang isi form agar transaksi/Api Streak dari HP otomatis masuk
+    setInterval(() => {
+      if (isWebLockActive() || document.hidden || !navigator.onLine || !state.url || isLocalMode() || state.loading || sheetOpen) return;
+      if (Date.now() - state.loadedAt >= 40000) {
+        loadAll({ silent: true });
+      }
+    }, 45000);
+    // Perbarui harga crypto berkala (in-place di ticker tanpa memutus animasi scroll)
+    setInterval(() => {
+      if (isWebLockActive() || document.hidden || state.businessMode) return;
+      if (state.page === "home" || state.page === "crypto" || state.page === "money") {
+        fetchCryptoMarketQuotes().catch(() => {});
+      }
+    }, 120000);
+  };
+
+  if (isWebLockEffectivelyEnabled() && !isWebSessionUnlocked()) {
+    showWebLockScreen({ onUnlocked: finishBoot });
   } else {
-    const loading = loadAll({ silent: !!cache });
-    // Shortcut ikon (Catat Pengeluaran, dll): tunggu data kalau belum ada cache, supaya saldo akurat
-    if (cache) handleShortcut(); else loading.then(handleShortcut);
+    finishBoot();
   }
-  // Auto-sync berkala ringan setiap 45 detik saat tab aktif & tidak sedang isi form agar transaksi/Api Streak dari HP otomatis masuk
-  setInterval(() => {
-    if (document.hidden || !navigator.onLine || !state.url || isLocalMode() || state.loading || sheetOpen) return;
-    if (Date.now() - state.loadedAt >= 40000) {
-      loadAll({ silent: true });
-    }
-  }, 45000);
-  // Perbarui harga crypto berkala (in-place di ticker tanpa memutus animasi scroll)
-  setInterval(() => {
-    if (document.hidden || state.businessMode) return;
-    if (state.page === "home" || state.page === "crypto" || state.page === "money") {
-      fetchCryptoMarketQuotes().catch(() => {});
-    }
-  }, 120000);
 }
 
 document.addEventListener("DOMContentLoaded", init);
@@ -12303,4 +12348,744 @@ function openBlockRulesSheet() {
     }));
   };
   openSheet("🚫 Filter Blokir Mandiri", "<div></div>", draw);
+}
+
+// =========================================================================
+//  KEAMANAN LOGIN WEB — KUNCI PIN 6 DIGIT / SECRET SAAT DITUTUP & DIBUKA ULANG
+// =========================================================================
+
+const WEB_LOCK_MAX_FAILS = 5;
+const WEB_LOCK_COOLDOWN_MS = 30000;
+
+function generateLockSalt() {
+  const bytes = new Uint8Array(16);
+  if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(bytes);
+  else for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
+  return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function safeEqualStr(a, b) {
+  const sa = String(a || "");
+  const sb = String(b || "");
+  if (sa.length !== sb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < sa.length; i++) diff |= sa.charCodeAt(i) ^ sb.charCodeAt(i);
+  return diff === 0;
+}
+
+// Pure-JS SHA-256 fallback jika dibuka di non-HTTPS (mis. http://192.168.x.x)
+function sha256FallbackHex(ascii) {
+  const rrot = (v, a) => (v >>> a) | (v << (32 - a));
+  const maxWord = Math.pow(2, 32);
+  let result = "";
+  const words = [];
+  const utf8 = unescape(encodeURIComponent(ascii));
+  const bitLen = utf8.length * 8;
+  const hash = [];
+  const k = [];
+  let primeCounter = 0;
+  const isComposite = {};
+  for (let candidate = 2; primeCounter < 64; candidate++) {
+    if (!isComposite[candidate]) {
+      for (let i = 0; i < 313; i += candidate) isComposite[i] = candidate;
+      hash[primeCounter] = (Math.pow(candidate, 0.5) * maxWord) | 0;
+      k[primeCounter++] = (Math.pow(candidate, 1 / 3) * maxWord) | 0;
+    }
+  }
+  const msg = utf8 + "\x80" + "\x00".repeat((64 - ((utf8.length + 9) % 64)) % 64);
+  for (let i = 0; i < msg.length; i++) {
+    const j = msg.charCodeAt(i);
+    words[i >> 2] |= j << (((3 - i) % 4) * 8);
+  }
+  words[words.length] = (bitLen / maxWord) | 0;
+  words[words.length] = bitLen;
+  for (let j = 0; j < words.length;) {
+    const w = words.slice(j, (j += 16));
+    const oldHash = hash.slice(0);
+    for (let i = 0; i < 64; i++) {
+      const w15 = w[i - 15], w2 = w[i - 2];
+      const a = hash[0], e = hash[4];
+      const t1 = hash[7]
+        + (rrot(e, 6) ^ rrot(e, 11) ^ rrot(e, 25))
+        + ((e & hash[5]) ^ (~e & hash[6]))
+        + k[i]
+        + (w[i] = i < 16 ? w[i] : (
+          w[i - 16]
+          + (rrot(w15, 7) ^ rrot(w15, 18) ^ (w15 >>> 3))
+          + w[i - 7]
+          + (rrot(w2, 17) ^ rrot(w2, 19) ^ (w2 >>> 10))
+        ) | 0);
+      const t2 = (rrot(a, 2) ^ rrot(a, 13) ^ rrot(a, 22)) + ((a & hash[1]) ^ (a & hash[2]) ^ (hash[1] & hash[2]));
+      hash.unshift((t1 + t2) | 0);
+      hash[4] = (hash[4] + t1) | 0;
+      hash.pop();
+    }
+    for (let i = 0; i < 8; i++) hash[i] = (hash[i] + oldHash[i]) | 0;
+  }
+  for (let i = 0; i < 8; i++) {
+    for (let j = 3; j + 1; j--) {
+      const b = (hash[i] >> (j * 8)) & 255;
+      result += (b < 16 ? "0" : "") + b.toString(16);
+    }
+  }
+  return result;
+}
+
+async function hashWebLockPin(pin, salt) {
+  const input = `catalyst-weblock:${salt}:${pin}`;
+  if (window.crypto && crypto.subtle && typeof TextEncoder !== "undefined") {
+    try {
+      const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
+      return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+    } catch (e) { /* lanjut fallback */ }
+  }
+  return sha256FallbackHex(input);
+}
+
+function loadWebLockConfig() {
+  const def = { enabled: false, mode: "pin", pinHash: "", pinSalt: "", failCount: 0, lockUntil: 0 };
+  try {
+    const raw = JSON.parse(localStorage.getItem(LS_WEB_LOCK_CFG) || "null");
+    if (!raw || typeof raw !== "object") return def;
+    const mode = ["pin", "secret", "both"].includes(raw.mode) ? raw.mode : "pin";
+    return {
+      enabled: !!raw.enabled,
+      mode,
+      pinHash: String(raw.pinHash || ""),
+      pinSalt: String(raw.pinSalt || ""),
+      failCount: Number(raw.failCount) || 0,
+      lockUntil: Number(raw.lockUntil) || 0,
+    };
+  } catch (e) { return def; }
+}
+
+function saveWebLockConfig(cfg) {
+  try { localStorage.setItem(LS_WEB_LOCK_CFG, JSON.stringify(cfg)); } catch (e) {}
+  syncWebLockQuickButtons();
+}
+
+function hasCloudSecretForLock() {
+  return !isLocalMode() && !!(state.secret && String(state.secret).trim());
+}
+
+function isWebLockEffectivelyEnabled() {
+  const cfg = loadWebLockConfig();
+  if (!cfg.enabled) return false;
+  if (cfg.mode === "pin") return !!(cfg.pinHash && cfg.pinSalt);
+  if (cfg.mode === "secret") return hasCloudSecretForLock();
+  if (cfg.mode === "both") return !!(cfg.pinHash && cfg.pinSalt) || hasCloudSecretForLock();
+  return false;
+}
+
+function webLockStatusBadge() {
+  const cfg = loadWebLockConfig();
+  if (!isWebLockEffectivelyEnabled()) return "Nonaktif";
+  if (cfg.mode === "secret") return "Secret";
+  if (cfg.mode === "both") return "PIN + Secret";
+  return "PIN 6 Digit";
+}
+
+function isWebSessionUnlocked() {
+  try { return sessionStorage.getItem(SS_WEB_LOCK_UNLOCKED) === "1"; } catch (e) { return false; }
+}
+function markWebSessionUnlocked() {
+  try { sessionStorage.setItem(SS_WEB_LOCK_UNLOCKED, "1"); } catch (e) {}
+}
+function clearWebSessionUnlocked() {
+  try { sessionStorage.removeItem(SS_WEB_LOCK_UNLOCKED); } catch (e) {}
+}
+function clearWebLockAll() {
+  localStorage.removeItem(LS_WEB_LOCK_CFG);
+  clearWebSessionUnlocked();
+  const overlay = document.getElementById("webLockScreen");
+  if (overlay) { overlay.classList.add("hidden"); overlay.innerHTML = ""; }
+  syncWebLockQuickButtons();
+}
+function isWebLockActive() {
+  const el = document.getElementById("webLockScreen");
+  return !!(el && !el.classList.contains("hidden"));
+}
+function syncWebLockQuickButtons() {
+  const on = isWebLockEffectivelyEnabled();
+  const sideBtn = document.getElementById("sideLockBtn");
+  const heroBtn = document.getElementById("heroLockBtn");
+  if (sideBtn) sideBtn.classList.toggle("hidden", !on);
+  if (heroBtn) heroBtn.classList.toggle("hidden", !on);
+}
+
+async function verifyWebLockCredential({ pin = "", secret = "" }) {
+  const cfg = loadWebLockConfig();
+  if (pin && cfg.pinHash && cfg.pinSalt) {
+    const h = await hashWebLockPin(pin, cfg.pinSalt);
+    if (safeEqualStr(h, cfg.pinHash)) return true;
+  }
+  if (secret && hasCloudSecretForLock()) {
+    if (safeEqualStr(secret.trim(), String(state.secret).trim())) return true;
+  }
+  return false;
+}
+
+let webLockCleanup = null;
+
+function showWebLockScreen({ onUnlocked }) {
+  if (typeof webLockCleanup === "function") {
+    try { webLockCleanup(); } catch (e) {}
+    webLockCleanup = null;
+  }
+  if (sheetOpen) closeSheet();
+  const appEl = document.getElementById("app");
+  const setupEl = document.getElementById("setup");
+  const overlay = document.getElementById("webLockScreen");
+  if (appEl) appEl.classList.add("hidden");
+  if (setupEl) setupEl.classList.add("hidden");
+  if (!overlay) {
+    markWebSessionUnlocked();
+    if (onUnlocked) onUnlocked();
+    return;
+  }
+
+  const cfg = loadWebLockConfig();
+  const canPin = !!(cfg.pinHash && cfg.pinSalt) && (cfg.mode === "pin" || cfg.mode === "both");
+  const canSecret = hasCloudSecretForLock() && (cfg.mode === "secret" || cfg.mode === "both" || cfg.mode === "pin");
+  let activeMethod = canPin ? "pin" : "secret";
+  let pinBuf = "";
+  let errText = "";
+  let busy = false;
+  let cooldownTimer = null;
+
+  const remainingCooldownSec = () => {
+    const cur = loadWebLockConfig();
+    return Math.max(0, Math.ceil((cur.lockUntil - Date.now()) / 1000));
+  };
+
+  const cleanup = () => {
+    if (cooldownTimer) { clearInterval(cooldownTimer); cooldownTimer = null; }
+    document.removeEventListener("keydown", onKeyDown, true);
+    webLockCleanup = null;
+  };
+
+  const unlockSuccess = () => {
+    const cur = loadWebLockConfig();
+    if (cur.failCount || cur.lockUntil) {
+      saveWebLockConfig({ ...cur, failCount: 0, lockUntil: 0 });
+    }
+    cleanup();
+    markWebSessionUnlocked();
+    overlay.classList.add("hidden");
+    overlay.innerHTML = "";
+    if (onUnlocked) onUnlocked();
+  };
+
+  const registerFailure = (msg) => {
+    const cur = loadWebLockConfig();
+    const nextFails = (cur.failCount || 0) + 1;
+    let lockUntil = cur.lockUntil || 0;
+    if (nextFails >= WEB_LOCK_MAX_FAILS) {
+      lockUntil = Date.now() + WEB_LOCK_COOLDOWN_MS;
+      saveWebLockConfig({ ...cur, failCount: 0, lockUntil });
+      errText = `Terlalu banyak percobaan salah. Tunggu ${Math.ceil(WEB_LOCK_COOLDOWN_MS / 1000)} detik.`;
+    } else {
+      saveWebLockConfig({ ...cur, failCount: nextFails });
+      errText = `${msg} (${WEB_LOCK_MAX_FAILS - nextFails} percobaan tersisa)`;
+    }
+    pinBuf = "";
+    renderLock(true);
+    startCooldownTickerIfNeeded();
+  };
+
+  const startCooldownTickerIfNeeded = () => {
+    if (cooldownTimer) clearInterval(cooldownTimer);
+    if (remainingCooldownSec() > 0) {
+      cooldownTimer = setInterval(() => {
+        const rem = remainingCooldownSec();
+        if (rem <= 0) {
+          clearInterval(cooldownTimer);
+          cooldownTimer = null;
+          errText = "";
+          renderLock(false);
+        } else {
+          const errEl = overlay.querySelector("#webLockErr");
+          if (errEl) errEl.textContent = `Tunggu ${rem} detik sebelum mencoba lagi.`;
+        }
+      }, 1000);
+    }
+  };
+
+  const submitPin = async () => {
+    if (busy || pinBuf.length < 6) return;
+    const rem = remainingCooldownSec();
+    if (rem > 0) { errText = `Tunggu ${rem} detik sebelum mencoba lagi.`; renderLock(true); return; }
+    busy = true;
+    const ok = await verifyWebLockCredential({ pin: pinBuf });
+    busy = false;
+    if (ok) unlockSuccess();
+    else registerFailure("PIN salah");
+  };
+
+  const submitSecret = async (val) => {
+    if (busy) return;
+    const rem = remainingCooldownSec();
+    if (rem > 0) { errText = `Tunggu ${rem} detik sebelum mencoba lagi.`; renderLock(false); return; }
+    const s = String(val || "").trim();
+    if (!s) { errText = "Masukkan Secret terlebih dahulu."; renderLock(false); return; }
+    busy = true;
+    const ok = await verifyWebLockCredential({ secret: s });
+    busy = false;
+    if (ok) unlockSuccess();
+    else registerFailure("Secret tidak cocok");
+  };
+
+  const pushDigit = (d) => {
+    if (busy || activeMethod !== "pin" || remainingCooldownSec() > 0) return;
+    if (pinBuf.length >= 6) return;
+    pinBuf += String(d);
+    errText = "";
+    renderLock(false);
+    if (pinBuf.length === 6) {
+      setTimeout(() => submitPin(), 90);
+    }
+  };
+
+  const backspaceDigit = () => {
+    if (busy || activeMethod !== "pin" || !pinBuf) return;
+    pinBuf = pinBuf.slice(0, -1);
+    errText = "";
+    renderLock(false);
+  };
+
+  const onKeyDown = (e) => {
+    if (!isWebLockActive()) return;
+    if (activeMethod === "pin") {
+      if (e.key >= "0" && e.key <= "9") { e.preventDefault(); pushDigit(e.key); }
+      else if (e.key === "Backspace") { e.preventDefault(); backspaceDigit(); }
+      else if (e.key === "Escape") { e.preventDefault(); pinBuf = ""; renderLock(false); }
+    }
+  };
+
+  const renderLock = (shakeDots) => {
+    const rem = remainingCooldownSec();
+    const lockedOut = rem > 0;
+    const displayErr = lockedOut ? `Tunggu ${rem} detik sebelum mencoba lagi.` : errText;
+    const showModeSwitch = canPin && canSecret && cfg.mode === "both";
+
+    overlay.innerHTML = `
+      <div class="weblock-card">
+        <div class="weblock-badge" aria-hidden="true">
+          <svg class="ico"><use href="#i-lock"/></svg>
+        </div>
+        <h2 class="weblock-title" id="webLockTitle">Catalyst Terkunci</h2>
+        <p class="weblock-sub">
+          ${activeMethod === "pin"
+            ? "Masukkan PIN 6 digit untuk membuka dashboard keuanganmu."
+            : "Masukkan Secret Apps Script kamu untuk membuka dashboard."}
+        </p>
+
+        ${showModeSwitch ? `
+          <div class="seg seg-full weblock-mode-seg">
+            <button type="button" class="seg-btn ${activeMethod === "pin" ? "active" : ""}" data-wl-mode="pin">🔢 PIN 6 Digit</button>
+            <button type="button" class="seg-btn ${activeMethod === "secret" ? "active" : ""}" data-wl-mode="secret">🔑 Secret</button>
+          </div>` : ""}
+
+        ${activeMethod === "pin" ? `
+          <div class="weblock-dots ${shakeDots ? "shake" : ""}" aria-label="PIN ${pinBuf.length} dari 6 digit">
+            ${[0, 1, 2, 3, 4, 5].map((i) => {
+              const filled = i < pinBuf.length;
+              const isCur = i === pinBuf.length && !lockedOut;
+              return `<span class="weblock-dot ${filled ? "filled" : ""} ${isCur ? "active" : ""} ${shakeDots ? "error" : ""}"></span>`;
+            }).join("")}
+          </div>
+          <div class="weblock-err" id="webLockErr" role="alert">${esc(displayErr)}</div>
+          <div class="weblock-keypad">
+            ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `
+              <button type="button" class="weblock-key" data-wl-digit="${n}" ${lockedOut ? "disabled" : ""}>${n}</button>
+            `).join("")}
+            <button type="button" class="weblock-key key-fn" data-wl-clear ${lockedOut ? "disabled" : ""}>Reset</button>
+            <button type="button" class="weblock-key" data-wl-digit="0" ${lockedOut ? "disabled" : ""}>0</button>
+            <button type="button" class="weblock-key key-fn" data-wl-back ${lockedOut ? "disabled" : ""} aria-label="Hapus digit">⌫</button>
+          </div>
+        ` : `
+          <form class="form weblock-secret-form" id="webLockSecretForm" novalidate>
+            <label class="field">
+              <span class="field-label">Secret Apps Script</span>
+              <div class="setup-secret-wrap">
+                <input type="password" id="webLockSecretInp" placeholder="Masukkan secret kamu" autocomplete="off" ${lockedOut ? "disabled" : ""} />
+                <button type="button" class="setup-eye-btn" id="webLockSecretEye" aria-label="Tampilkan secret">👁️</button>
+              </div>
+            </label>
+            <div class="weblock-err" id="webLockErr" role="alert">${esc(displayErr)}</div>
+            <button type="submit" class="btn btn-primary btn-block" ${lockedOut ? "disabled" : ""}>🔓 Buka Kunci</button>
+          </form>
+        `}
+
+        <div class="weblock-foot">
+          ${activeMethod === "pin" && canSecret && cfg.mode === "pin" ? `
+            <button type="button" class="link-btn-plain" id="webLockSwitchSecretBtn">Lupa PIN? Buka pakai Secret →</button>
+          ` : ""}
+          ${activeMethod === "secret" && canPin && cfg.mode === "pin" ? `
+            <button type="button" class="link-btn-plain" id="webLockSwitchPinBtn">← Kembali ke PIN 6 Digit</button>
+          ` : ""}
+          ${!canSecret ? `
+            <button type="button" class="link-btn-plain" id="webLockResetLocalBtn" style="color:var(--expense)">Lupa PIN? Keluar &amp; Reset Browser</button>
+          ` : ""}
+          <span class="weblock-foot-note">Otomatis terkunci setiap kali web ditutup &amp; dibuka ulang</span>
+        </div>
+      </div>
+    `;
+
+    overlay.querySelectorAll("[data-wl-mode]").forEach((b) => b.addEventListener("click", () => {
+      activeMethod = b.dataset.wlMode;
+      pinBuf = "";
+      errText = "";
+      renderLock(false);
+    }));
+    overlay.querySelectorAll("[data-wl-digit]").forEach((b) => b.addEventListener("click", () => {
+      pushDigit(b.dataset.wlDigit);
+    }));
+    const clrBtn = overlay.querySelector("[data-wl-clear]");
+    if (clrBtn) clrBtn.addEventListener("click", () => { pinBuf = ""; errText = ""; renderLock(false); });
+    const bkBtn = overlay.querySelector("[data-wl-back]");
+    if (bkBtn) bkBtn.addEventListener("click", backspaceDigit);
+
+    const secForm = overlay.querySelector("#webLockSecretForm");
+    if (secForm) {
+      const inp = overlay.querySelector("#webLockSecretInp");
+      const eye = overlay.querySelector("#webLockSecretEye");
+      if (eye && inp) {
+        eye.addEventListener("click", () => {
+          const show = inp.type === "password";
+          inp.type = show ? "text" : "password";
+          eye.textContent = show ? "🙈" : "👁️";
+        });
+      }
+      secForm.addEventListener("submit", (ev) => {
+        ev.preventDefault();
+        submitSecret(inp ? inp.value : "");
+      });
+      if (inp && !lockedOut) setTimeout(() => inp.focus(), 40);
+    }
+
+    const swSec = overlay.querySelector("#webLockSwitchSecretBtn");
+    if (swSec) swSec.addEventListener("click", () => { activeMethod = "secret"; pinBuf = ""; errText = ""; renderLock(false); });
+    const swPin = overlay.querySelector("#webLockSwitchPinBtn");
+    if (swPin) swPin.addEventListener("click", () => { activeMethod = "pin"; pinBuf = ""; errText = ""; renderLock(false); });
+    const rstLocal = overlay.querySelector("#webLockResetLocalBtn");
+    if (rstLocal) {
+      rstLocal.addEventListener("click", async () => {
+        const ok = await askConfirm("Reset & hapus semua data lokal di browser ini karena lupa PIN? Pastikan kamu sudah punya backup JSON.");
+        if (!ok) return;
+        cleanup();
+        disconnect();
+      });
+    }
+  };
+
+  overlay.classList.remove("hidden");
+  renderLock(false);
+  startCooldownTickerIfNeeded();
+  document.addEventListener("keydown", onKeyDown, true);
+  webLockCleanup = cleanup;
+}
+
+function lockWebNow() {
+  if (!isWebLockEffectivelyEnabled()) {
+    toast("Aktifkan Kunci Masuk Web dulu di Pengaturan.");
+    return openWebLockSettingsSheet();
+  }
+  clearWebSessionUnlocked();
+  showWebLockScreen({
+    onUnlocked: () => {
+      showApp();
+      render();
+      syncWebLockQuickButtons();
+    },
+  });
+}
+
+function openWebLockSettingsSheet() {
+  const hasSecret = hasCloudSecretForLock();
+  let cfg = loadWebLockConfig();
+  let view = isWebLockEffectivelyEnabled() ? "verify" : "main"; // "verify" | "main" | "set-pin"
+  let selectedMode = cfg.mode || "pin";
+  if (!hasSecret && selectedMode !== "pin") selectedMode = "pin";
+
+  // State input PIN 2 tahap ("create" -> "confirm") atau "verify"
+  let pinStep = "create"; // "create" | "confirm"
+  let firstPin = "";
+  let pinBuf = "";
+  let pinErr = "";
+  let verifyUseSecret = cfg.mode === "secret" || !(cfg.pinHash && cfg.pinSalt);
+
+  const draw = (body) => {
+    const effectivelyOn = isWebLockEffectivelyEnabled();
+    const hasPin = !!(cfg.pinHash && cfg.pinSalt);
+
+    if (view === "verify") {
+      body.innerHTML = `
+        <div class="form">
+          <p style="font-size:13px;color:var(--muted);margin:0 0 10px">
+            Verifikasi identitas dulu sebelum mengubah atau menonaktifkan Kunci Masuk Web.
+          </p>
+          ${hasPin && hasSecret ? `
+            <div class="seg seg-full" style="margin-bottom:10px">
+              <button type="button" class="seg-btn ${!verifyUseSecret ? "active" : ""}" data-vl-tab="pin">🔢 PIN 6 Digit</button>
+              <button type="button" class="seg-btn ${verifyUseSecret ? "active" : ""}" data-vl-tab="secret">🔑 Secret</button>
+            </div>` : ""}
+          ${!verifyUseSecret ? `
+            <div class="weblock-sheet-pin">
+              <div style="font-size:12.5px;font-weight:700;color:var(--muted)">Masukkan PIN saat ini</div>
+              <div class="weblock-dots">
+                ${[0, 1, 2, 3, 4, 5].map((i) => `<span class="weblock-dot ${i < pinBuf.length ? "filled" : ""} ${i === pinBuf.length ? "active" : ""}"></span>`).join("")}
+              </div>
+              <div class="weblock-err">${esc(pinErr)}</div>
+              <div class="weblock-keypad">
+                ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button type="button" class="weblock-key" data-sp-digit="${n}">${n}</button>`).join("")}
+                <button type="button" class="weblock-key key-fn" data-sp-clear>Reset</button>
+                <button type="button" class="weblock-key" data-sp-digit="0">0</button>
+                <button type="button" class="weblock-key key-fn" data-sp-back>⌫</button>
+              </div>
+            </div>
+          ` : `
+            <form class="form" id="vlSecretForm" novalidate>
+              <label class="field">
+                <span class="field-label">Secret Apps Script</span>
+                <input type="password" id="vlSecretInp" placeholder="Masukkan secret kamu" autocomplete="off" />
+              </label>
+              <div class="form-error">${esc(pinErr)}</div>
+              <button type="submit" class="btn btn-primary btn-block">Verifikasi &amp; Lanjutkan</button>
+            </form>
+          `}
+        </div>`;
+
+      body.querySelectorAll("[data-vl-tab]").forEach((b) => b.addEventListener("click", () => {
+        verifyUseSecret = b.dataset.vlTab === "secret";
+        pinBuf = ""; pinErr = "";
+        draw(body);
+      }));
+      body.querySelectorAll("[data-sp-digit]").forEach((b) => b.addEventListener("click", async () => {
+        if (pinBuf.length >= 6) return;
+        pinBuf += b.dataset.spDigit;
+        pinErr = "";
+        draw(body);
+        if (pinBuf.length === 6) {
+          const ok = await verifyWebLockCredential({ pin: pinBuf });
+          if (ok) { pinBuf = ""; pinErr = ""; view = "main"; draw(body); }
+          else { pinBuf = ""; pinErr = "PIN salah. Coba lagi."; draw(body); }
+        }
+      }));
+      const clr = body.querySelector("[data-sp-clear]");
+      if (clr) clr.addEventListener("click", () => { pinBuf = ""; pinErr = ""; draw(body); });
+      const bk = body.querySelector("[data-sp-back]");
+      if (bk) bk.addEventListener("click", () => { pinBuf = pinBuf.slice(0, -1); pinErr = ""; draw(body); });
+      const sf = body.querySelector("#vlSecretForm");
+      if (sf) {
+        sf.addEventListener("submit", async (ev) => {
+          ev.preventDefault();
+          const val = (body.querySelector("#vlSecretInp")?.value || "").trim();
+          const ok = await verifyWebLockCredential({ secret: val });
+          if (ok) { pinErr = ""; view = "main"; draw(body); }
+          else { pinErr = "Secret tidak cocok."; draw(body); }
+        });
+      }
+      return;
+    }
+
+    if (view === "set-pin") {
+      body.innerHTML = `
+        <div class="form">
+          <div class="weblock-sheet-pin">
+            <div style="font-size:13.5px;font-weight:800;margin-bottom:2px">
+              ${pinStep === "create" ? "Buat PIN 6 Digit Baru" : "Konfirmasi PIN 6 Digit"}
+            </div>
+            <div style="font-size:12px;color:var(--muted);margin-bottom:8px">
+              ${pinStep === "create" ? "Ketik angka di keypad atau keyboard PC" : "Masukkan ulang 6 digit yang sama untuk konfirmasi"}
+            </div>
+            <div class="weblock-dots">
+              ${[0, 1, 2, 3, 4, 5].map((i) => `<span class="weblock-dot ${i < pinBuf.length ? "filled" : ""} ${i === pinBuf.length ? "active" : ""}"></span>`).join("")}
+            </div>
+            <div class="weblock-err">${esc(pinErr)}</div>
+            <div class="weblock-keypad">
+              ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button type="button" class="weblock-key" data-sp-digit="${n}">${n}</button>`).join("")}
+              <button type="button" class="weblock-key key-fn" data-sp-clear>Reset</button>
+              <button type="button" class="weblock-key" data-sp-digit="0">0</button>
+              <button type="button" class="weblock-key key-fn" data-sp-back>⌫</button>
+            </div>
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn btn-ghost" id="spBackMain">← Kembali</button>
+          </div>
+        </div>`;
+
+      const handleDigit = async (d) => {
+        if (pinBuf.length >= 6) return;
+        pinBuf += String(d);
+        pinErr = "";
+        draw(body);
+        if (pinBuf.length === 6) {
+          if (pinStep === "create") {
+            firstPin = pinBuf;
+            pinBuf = "";
+            pinStep = "confirm";
+            setTimeout(() => draw(body), 120);
+          } else {
+            if (pinBuf !== firstPin) {
+              pinErr = "Konfirmasi PIN tidak sama. Ulangi dari awal.";
+              firstPin = "";
+              pinBuf = "";
+              pinStep = "create";
+              setTimeout(() => draw(body), 120);
+            } else {
+              const salt = generateLockSalt();
+              const hash = await hashWebLockPin(pinBuf, salt);
+              cfg = {
+                ...cfg,
+                enabled: true,
+                mode: selectedMode === "secret" ? "pin" : selectedMode,
+                pinSalt: salt,
+                pinHash: hash,
+                failCount: 0,
+                lockUntil: 0,
+              };
+              saveWebLockConfig(cfg);
+              markWebSessionUnlocked();
+              firstPin = "";
+              pinBuf = "";
+              pinStep = "create";
+              view = "main";
+              toast("🔐 PIN 6 digit tersimpan & Kunci Web aktif!");
+              renderSettings();
+              draw(body);
+            }
+          }
+        }
+      };
+
+      body.querySelectorAll("[data-sp-digit]").forEach((b) => b.addEventListener("click", () => handleDigit(b.dataset.spDigit)));
+      const clr = body.querySelector("[data-sp-clear]");
+      if (clr) clr.addEventListener("click", () => { pinBuf = ""; pinErr = ""; draw(body); });
+      const bk = body.querySelector("[data-sp-back]");
+      if (bk) bk.addEventListener("click", () => { pinBuf = pinBuf.slice(0, -1); pinErr = ""; draw(body); });
+      body.querySelector("#spBackMain").addEventListener("click", () => {
+        firstPin = ""; pinBuf = ""; pinErr = ""; pinStep = "create"; view = "main"; draw(body);
+      });
+      return;
+    }
+
+    // Main settings view
+    body.innerHTML = `
+      <div class="form">
+        <div class="setup-bal-note" style="margin-bottom:12px">
+          Saat aktif, setiap kali tab/browser/PWA <b>ditutup lalu dibuka ulang</b>, Catalyst meminta verifikasi <b>PIN 6 Digit</b> atau <b>Secret</b> sebelum saldo ditampilkan.
+        </div>
+
+        <label class="field">
+          <span class="field-label">Metode Buka Kunci</span>
+          <div class="seg seg-full">
+            <button type="button" class="seg-btn ${selectedMode === "pin" ? "active" : ""}" data-wl-pick="pin">🔢 PIN 6 Digit</button>
+            <button type="button" class="seg-btn ${selectedMode === "secret" ? "active" : ""}" data-wl-pick="secret" ${!hasSecret ? "disabled title='Khusus Mode Cloud (Google Sheet)'" : ""}>🔑 Secret</button>
+            <button type="button" class="seg-btn ${selectedMode === "both" ? "active" : ""}" data-wl-pick="both" ${!hasSecret ? "disabled title='Khusus Mode Cloud (Google Sheet)'" : ""}>🛡️ Keduanya</button>
+          </div>
+          <small style="color:var(--muted);margin-top:4px;display:block">
+            ${selectedMode === "pin"
+              ? (hasSecret ? "Masuk cepat dengan PIN 6 digit (Secret tetap bisa dipakai jika lupa PIN)." : "Masuk cepat dengan PIN 6 digit (tersimpan terenkripsi SHA-256 di browser ini).")
+              : selectedMode === "secret"
+                ? "Menggunakan Secret Webhook Apps Script milikmu sebagai kata sandi masuk."
+                : "PIN 6 digit sebagai kunci utama + pilihan Secret langsung di layar kunci."}
+          </small>
+        </label>
+
+        ${selectedMode !== "secret" ? `
+          <div class="set-row" style="padding:10px 12px;border:1px solid var(--line);border-radius:14px;margin-bottom:10px">
+            <div class="set-text">
+              <div class="set-title">PIN 6 Digit</div>
+              <div class="set-sub">${hasPin ? "PIN sudah diatur (terenkripsi SHA-256) ✓" : "Belum diatur — buat PIN 6 digit dulu"}</div>
+            </div>
+            <button type="button" class="btn btn-soft btn-sm" id="wlSetPinBtn">${hasPin ? "Ubah PIN" : "Buat PIN"}</button>
+          </div>
+        ` : ""}
+
+        <div class="form-actions" style="flex-wrap:wrap;gap:8px;margin-top:8px">
+          ${effectivelyOn ? `
+            <button type="button" class="btn btn-danger-soft" id="wlDisableBtn">Nonaktifkan</button>
+            <button type="button" class="btn btn-soft" id="wlLockNowBtn">🔒 Kunci Sekarang</button>
+          ` : ""}
+          <button type="button" class="btn btn-primary" id="wlSaveModeBtn" style="flex:1">
+            ${effectivelyOn ? "Simpan Pengaturan" : "Aktifkan Kunci Web"}
+          </button>
+        </div>
+      </div>`;
+
+    body.querySelectorAll("[data-wl-pick]").forEach((b) => b.addEventListener("click", () => {
+      if (b.disabled) return;
+      selectedMode = b.dataset.wlPick;
+      draw(body);
+    }));
+    const setPinBtn = body.querySelector("#wlSetPinBtn");
+    if (setPinBtn) {
+      setPinBtn.addEventListener("click", () => {
+        pinStep = "create"; firstPin = ""; pinBuf = ""; pinErr = "";
+        view = "set-pin";
+        draw(body);
+      });
+    }
+    const saveModeBtn = body.querySelector("#wlSaveModeBtn");
+    if (saveModeBtn) {
+      saveModeBtn.addEventListener("click", () => {
+        if ((selectedMode === "pin" || selectedMode === "both") && !(cfg.pinHash && cfg.pinSalt)) {
+          pinStep = "create"; firstPin = ""; pinBuf = ""; pinErr = "";
+          view = "set-pin";
+          draw(body);
+          return;
+        }
+        if (selectedMode === "secret" && !hasSecret) {
+          return toast("Mode Secret hanya tersedia jika terhubung ke Google Sheet.", "error");
+        }
+        cfg = { ...cfg, enabled: true, mode: selectedMode, failCount: 0, lockUntil: 0 };
+        saveWebLockConfig(cfg);
+        markWebSessionUnlocked();
+        renderSettings();
+        closeSheet();
+        toast(`🔐 Kunci Web aktif (${webLockStatusBadge()}) ✓`);
+      });
+    }
+    const disBtn = body.querySelector("#wlDisableBtn");
+    if (disBtn) {
+      disBtn.addEventListener("click", () => {
+        cfg = { ...cfg, enabled: false, failCount: 0, lockUntil: 0 };
+        saveWebLockConfig(cfg);
+        markWebSessionUnlocked();
+        renderSettings();
+        closeSheet();
+        toast("Kunci Masuk Web dinonaktifkan.");
+      });
+    }
+    const lockBtn = body.querySelector("#wlLockNowBtn");
+    if (lockBtn) {
+      lockBtn.addEventListener("click", () => {
+        closeSheet();
+        lockWebNow();
+      });
+    }
+  };
+
+  // Keyboard support untuk keypad PIN di dalam modal pengaturan
+  const onSheetKey = (e) => {
+    if (!sheetOpen) return;
+    if (view !== "set-pin" && !(view === "verify" && !verifyUseSecret)) return;
+    const body = document.getElementById("sheetBody");
+    if (!body) return;
+    if (e.key >= "0" && e.key <= "9") {
+      e.preventDefault();
+      const btn = body.querySelector(`[data-sp-digit="${e.key}"]`);
+      if (btn) btn.click();
+    } else if (e.key === "Backspace") {
+      e.preventDefault();
+      const bk = body.querySelector("[data-sp-back]");
+      if (bk) bk.click();
+    }
+  };
+  document.addEventListener("keydown", onSheetKey);
+  openSheet("🔐 Kunci Keamanan Web", "<div></div>", (body) => {
+    setSheetCleanup(() => document.removeEventListener("keydown", onSheetKey));
+    draw(body);
+  });
 }

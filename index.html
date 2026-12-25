@@ -94,6 +94,7 @@
         <symbol id="i-camera" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></symbol>
         <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></symbol>
         <symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5c0-1.1 1.1-2 2.5-2s2.5.9 2.5 2c0 1.3-1.4 1.8-2.5 2.2-1.1.4-2.5.9-2.5 2.3 0 1.1 1.1 2 2.5 2s2.5-.9 2.5-2"/><path d="M12 5.5v2M12 16.5v2"/></symbol>
+        <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
     </svg>
 
     <!-- ============ SETUP / CONNECT ============ -->
@@ -329,6 +330,7 @@
                 <div class="side-tools">
                     <button class="icon-btn" type="button" data-action="toggle-hide" id="sideHideBtn" title="Sembunyikan saldo" aria-label="Sembunyikan saldo"><svg class="ico"><use href="#i-eye"/></svg></button>
                     <button class="icon-btn" type="button" data-action="refresh" id="sideRefreshBtn" title="Sinkronkan (R)" aria-label="Sinkronkan"><svg class="ico"><use href="#i-refresh"/></svg></button>
+                    <button class="icon-btn hidden" type="button" data-action="lock-web-now" id="sideLockBtn" title="Kunci Web" aria-label="Kunci Web"><svg class="ico"><use href="#i-lock"/></svg></button>
                     <button class="icon-btn" type="button" data-action="fullscreen" id="fullscreenBtn" title="Layar penuh (F)" aria-label="Layar penuh"><svg class="ico"><use href="#i-expand"/></svg></button>
                 </div>
                 <div class="side-keys"><kbd>N</kbd> catat · <kbd>/</kbd> cari · <kbd>R</kbd> sync · <kbd>F</kbd> layar penuh</div>
@@ -363,6 +365,9 @@
                         </button>
                         <button class="hero-btn" id="hideBtn" type="button" aria-label="Sembunyikan saldo" title="Sembunyikan saldo">
                             <svg class="ico"><use href="#i-eye"/></svg>
+                        </button>
+                        <button class="hero-btn hidden" id="heroLockBtn" type="button" data-action="lock-web-now" aria-label="Kunci Web" title="Kunci Web">
+                            <svg class="ico"><use href="#i-lock"/></svg>
                         </button>
                         <button class="hero-btn" id="refreshBtn" type="button" aria-label="Muat ulang data" title="Muat ulang data">
                             <svg class="ico"><use href="#i-refresh"/></svg>
@@ -925,6 +930,9 @@
             <button class="nav-tab" type="button" data-tab="settings"><svg class="ico"><use href="#i-gear"/></svg><span>Pengaturan</span></button>
         </nav>
     </div>
+
+    <!-- Layar Kunci Keamanan Web (PIN 6 Digit / Secret saat buka ulang) -->
+    <div id="webLockScreen" class="weblock-root hidden" role="dialog" aria-modal="true" aria-labelledby="webLockTitle"></div>
 
     <!-- Bottom sheet / dialog form -->
     <div id="sheet" class="sheet-root hidden">
