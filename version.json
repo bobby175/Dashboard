@@ -1,7 +1,7 @@
 {
-  "versionCode": 26,
-  "versionName": "3.9.0",
-  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.9.0-release.apk",
-  "releaseNotes": "Big Update v3.9.0: (1) Filter Blokir Mandiri 1-Tap pada Catat Otomatis untuk memblokir iklan/promo tertentu + sinkron Cloud, (2) AI Finance Coach untuk evaluasi & chat langsung dengan data keuanganmu + Skor Kesehatan Keuangan, (3) Kartu Kredit & PayLater khusus lengkap dengan limit terpakai, tanggal cetak, jatuh tempo, cicilan bulanan & bayar tagihan 1-klik, dan (4) Lampiran Foto Struk Hybrid (otomatis tersimpan di Google Drive folder Catalyst Struk saat mode Cloud, atau tersimpan lokal di perangkat saat mode Lokal).",
+  "versionCode": 27,
+  "versionName": "3.9.1",
+  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.9.1-release.apk",
+  "releaseNotes": "Fix bug custom logo kategori agar tidak generate ulang AI saat tombol Simpan ditekan — logo yang tersimpan sekarang 100% sesuai hasil preview pertama (Android & Web).",
   "publishedAt": "2026-12-25"
 }

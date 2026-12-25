@@ -11,8 +11,8 @@
  */
 "use strict";
 
-const APP_VERSION = "3.9.0";
-const APK_FILENAME = "Catalyst-v3.9.0-release.apk";
+const APP_VERSION = "3.9.1";
+const APK_FILENAME = "Catalyst-v3.9.1-release.apk";
 const APK_SIZE_LABEL = "~37,5 MB";
 function apkDownloadUrl() {
   return (typeof window !== "undefined" && window.CATALYST_APK_URL && String(window.CATALYST_APK_URL).trim())
@@ -610,8 +610,9 @@ async function generateCategoryIconWithAiWeb(rawName) {
   }
 }
 function openCustomCategorySheet({ onSelect = null } = {}) {
-  let draft = generateCategoryIconLocallyWeb("Kopi");
+  let draft = generateCategoryIconLocallyWeb("");
   draft.name = "";
+  let lockedByUser = false;
   let generating = false;
   let aiNotice = "";
 
@@ -635,7 +636,7 @@ function openCustomCategorySheet({ onSelect = null } = {}) {
         </label>
         <div style="display:flex;gap:8px;margin-bottom:8px">
           <button type="button" class="btn btn-soft btn-sm" id="ccGenBtn" ${generating ? "disabled" : ""} style="flex:1">
-            ${generating ? "⏳ Membuat Logo AI..." : "✨ Generate Logo AI"}
+            ${generating ? "⏳ Membuat Logo AI..." : (lockedByUser ? "🔄 Generate Ulang AI" : "✨ Generate Logo AI")}
           </button>
         </div>
         <div class="field">
@@ -649,7 +650,7 @@ function openCustomCategorySheet({ onSelect = null } = {}) {
         <div class="form-error" role="alert"></div>
         <div class="form-actions">
           <button type="button" class="btn btn-ghost" data-sheet-close>Batal</button>
-          <button type="submit" class="btn btn-primary" id="ccSaveBtn">Simpan &amp; Pakai</button>
+          <button type="submit" class="btn btn-primary" id="ccSaveBtn" ${generating ? "disabled" : ""}>Simpan &amp; Pakai</button>
         </div>
       </form>
       ${saved.length > 0 ? `
@@ -670,26 +671,54 @@ function openCustomCategorySheet({ onSelect = null } = {}) {
     const nameInp = body.querySelector("#ccName");
     const genBtn = body.querySelector("#ccGenBtn");
     const form = body.querySelector("#customCatForm");
+    const previewBadge = body.querySelector(".cat-preview-badge");
+    const previewTitle = body.querySelector(".cat-preview-card b");
 
     nameInp.addEventListener("input", () => {
-      draft.name = nameInp.value.trim();
-      const existing = loadCustomCategories().find((c) => sameText(c.name, draft.name));
-      if (existing) {
+      const typed = nameInp.value.trim().replace(/\s+/g, " ");
+      if (!typed) {
+        lockedByUser = false;
+        draft = generateCategoryIconLocallyWeb("");
+        draft.name = "";
+        aiNotice = "";
+        if (previewTitle) previewTitle.textContent = "Nama Kategori Baru";
+        return;
+      }
+      const existing = loadCustomCategories().find((c) => sameText(c.name, typed));
+      if (existing && !lockedByUser) {
         draft = { ...existing };
+        lockedByUser = true;
         aiNotice = "Sudah tersimpan di Cloud — langsung dipakai tanpa generate ulang.";
         draw(body);
         const refocus = body.querySelector("#ccName");
         if (refocus) { refocus.focus(); refocus.setSelectionRange(refocus.value.length, refocus.value.length); }
+        return;
       }
+      if (!lockedByUser) {
+        draft = generateCategoryIconLocallyWeb(typed);
+        draft.name = typed;
+        if (previewBadge) {
+          previewBadge.style.background = draft.bgHex;
+          previewBadge.style.color = draft.tintHex;
+          previewBadge.innerHTML = draft.svgPath
+            ? `<svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" style="color:${draft.tintHex}"><path d="${esc(draft.svgPath)}"/></svg>`
+            : esc(draft.emoji || "✨");
+        }
+      } else {
+        // Logo sudah di-generate / disesuaikan: jangan reset agar tidak berubah saat disimpan
+        draft.name = typed;
+      }
+      if (previewTitle) previewTitle.textContent = typed;
     });
 
     genBtn.addEventListener("click", async () => {
-      const cleanName = nameInp.value.trim();
+      const cleanName = nameInp.value.trim().replace(/\s+/g, " ");
       if (!cleanName) return setFormError(form, "Isi nama kategori terlebih dahulu.");
       const existing = loadCustomCategories().find((c) => sameText(c.name, cleanName));
-      if (existing) {
+      if (existing && !lockedByUser) {
         draft = { ...existing };
-        aiNotice = "Logo sudah ada di Cloud — tidak perlu generate ulang.";
+        lockedByUser = true;
+        aiNotice = "Logo sudah ada di Cloud — klik Generate Ulang AI jika ingin membuat logo baru.";
         return draw(body);
       }
       generating = true;
@@ -698,6 +727,7 @@ function openCustomCategorySheet({ onSelect = null } = {}) {
       const res = await generateCategoryIconWithAiWeb(cleanName);
       generating = false;
       draft = res.category;
+      lockedByUser = true;
       aiNotice = res.usedAi
         ? "Logo vektor selesai dibuat Gemini AI (siap disimpan permanen ke Cloud)."
         : (res.error ? `Mode lokal dipakai (${res.error.slice(0, 60)}).` : "Ikon pintar lokal siap dipakai (isi Gemini Key di Pengaturan untuk generator AI).");
@@ -708,6 +738,7 @@ function openCustomCategorySheet({ onSelect = null } = {}) {
       const pal = CUSTOM_CAT_PALETTE[Number(btn.dataset.ccPal)] || CUSTOM_CAT_PALETTE[0];
       draft.tintHex = pal.tint;
       draft.bgHex = pal.bg;
+      lockedByUser = true;
       draw(body);
     }));
 
@@ -726,7 +757,8 @@ function openCustomCategorySheet({ onSelect = null } = {}) {
 
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const cleanName = nameInp.value.trim();
+      if (generating) return;
+      const cleanName = nameInp.value.trim().replace(/\s+/g, " ");
       if (!cleanName) return setFormError(form, "Nama kategori wajib diisi.");
       if (CATEGORY_LIST.some((b) => sameText(b, cleanName))) {
         closeSheet();
@@ -734,21 +766,16 @@ function openCustomCategorySheet({ onSelect = null } = {}) {
         return;
       }
       const existing = loadCustomCategories().find((c) => sameText(c.name, cleanName));
-      if (existing) {
+      if (existing && !lockedByUser) {
         closeSheet();
         if (onSelect) onSelect(existing.name);
         return;
       }
-      if (!draft.svgPath || !sameText(draft.name, cleanName)) {
-        generating = true;
-        draft.name = cleanName;
-        draw(body);
-        const res = await generateCategoryIconWithAiWeb(cleanName);
-        generating = false;
-        draft = { ...res.category, tintHex: draft.tintHex || res.category.tintHex, bgHex: draft.bgHex || res.category.bgHex };
-      }
-      draft.name = cleanName;
-      upsertCustomCategoryWeb(draft);
+      // Simpan PERSIS logo yang sedang tampil di preview — JANGAN generate AI ulang saat simpan.
+      const toSave = lockedByUser
+        ? { ...draft, name: cleanName }
+        : { ...generateCategoryIconLocallyWeb(cleanName), name: cleanName };
+      upsertCustomCategoryWeb(toSave);
       render();
       closeSheet();
       toast(`Kategori "${cleanName}" tersimpan & disinkronkan ke Cloud ✓`);
