@@ -11,9 +11,9 @@
  */
 "use strict";
 
-const APP_VERSION = "3.8.6";
-const APK_FILENAME = "Catalyst-v3.8.6-release.apk";
-const APK_SIZE_LABEL = "~37,2 MB";
+const APP_VERSION = "3.9.0";
+const APK_FILENAME = "Catalyst-v3.9.0-release.apk";
+const APK_SIZE_LABEL = "~37,5 MB";
 function apkDownloadUrl() {
   return (typeof window !== "undefined" && window.CATALYST_APK_URL && String(window.CATALYST_APK_URL).trim())
     ? String(window.CATALYST_APK_URL).trim()
@@ -31,6 +31,7 @@ const LS_ACCOUNT_ORDER = "ck_dashboard_account_order";
 const LS_MONEY_ORDER = "ck_dashboard_money_order_v1";
 const LS_MONEY_HIDDEN = "ck_dashboard_money_hidden_v1";
 const LS_CUSTOM_CATEGORIES = "ck_dashboard_custom_categories_v1";
+const LS_CUSTOM_BLOCK_RULES = "ck_dashboard_custom_block_rules_v1";
 const LS_ADDED_ACCOUNTS = "ck_dashboard_added_accounts_v1";
 const LS_ACCOUNT_PREFS_AT = "ck_dashboard_account_prefs_at_v1";
 const LS_ACCOUNT_PREFS_DIRTY = "ck_dashboard_account_prefs_dirty_v1";
@@ -203,6 +204,8 @@ const state = {
   crypto: [],
   bankPockets: [],
   bankDeposits: [],
+  creditCards: [],
+  creditInstallments: [],
   businessTransactions: [],
   bizMonth: currentYM(),
   bizTab: "tx",
@@ -849,9 +852,10 @@ function saveAccountOrder(order, { sync = true } = {}) {
   if (sync) markAccountPrefsDirtyAndPush();
   return next;
 }
-const DEFAULT_MONEY_ORDER = ["debt", "vault", "crypto", "budget", "goal", "recurring", "envelope"];
+const DEFAULT_MONEY_ORDER = ["debt", "credit", "vault", "crypto", "budget", "goal", "recurring", "envelope"];
 const MONEY_SECTIONS_META = {
   debt: { emoji: "🤝", title: "Hutang & Piutang", desc: "Cicilan & riwayat pembayaran" },
+  credit: { emoji: "💳", title: "Kartu Kredit & PayLater", desc: "Limit terpakai, jatuh tempo & cicilan" },
   vault: { emoji: "🏦", title: "Kantong Bank & Deposito", desc: "Sub-kantong, bunga tgl 28 & deposito" },
   crypto: { emoji: "🪙", title: "Portofolio Crypto", desc: "Harga live IDR/USD & profit" },
   budget: { emoji: "🧮", title: "Budget Bulanan", desc: "Batas belanja per kategori" },
@@ -952,6 +956,39 @@ function applyMoneyOrderToDom() {
   });
 }
 
+function normalizeCustomBlockRulesWeb(list) {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue;
+    const pattern = String(item.pattern || "").trim().replace(/\s+/g, " ").slice(0, 120);
+    if (pattern.length < 2) continue;
+    const appFilter = String(item.appFilter || "").trim().slice(0, 60);
+    const key = `${pattern.toLowerCase()}||${appFilter.toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      id: String(item.id || "").trim() || uuid(),
+      pattern,
+      appFilter,
+      createdAt: Number(item.createdAt) || Date.now(),
+    });
+    if (out.length >= 120) break;
+  }
+  return out;
+}
+function loadCustomBlockRules() {
+  try { return normalizeCustomBlockRulesWeb(JSON.parse(localStorage.getItem(LS_CUSTOM_BLOCK_RULES) || "[]")); }
+  catch (e) { return []; }
+}
+function saveCustomBlockRules(list, { sync = true } = {}) {
+  const clean = normalizeCustomBlockRulesWeb(list);
+  try { localStorage.setItem(LS_CUSTOM_BLOCK_RULES, JSON.stringify(clean)); } catch (e) { /* abaikan */ }
+  if (sync) markAccountPrefsDirtyAndPush();
+  return clean;
+}
+
 function currentAccountPrefsPayload() {
   const at = Number(localStorage.getItem(LS_ACCOUNT_PREFS_AT) || 0) || Date.now();
   return {
@@ -961,6 +998,7 @@ function currentAccountPrefsPayload() {
     moneyOrder: effectiveMoneyOrder(),
     hiddenMoneySections: savedMoneyHidden(),
     customCategories: loadCustomCategories(),
+    customBlockRules: loadCustomBlockRules(),
     updatedAt: at,
   };
 }
@@ -981,6 +1019,7 @@ function pushAccountPrefsToCloud(force = false) {
   const curMoneyOrder = effectiveMoneyOrder();
   const curHidden = savedMoneyHidden();
   const curCustomCats = loadCustomCategories();
+  const curBlockRules = loadCustomBlockRules();
   const hasCustomMoneyOrder = savedMoneyOrder().length > 0 && JSON.stringify(curMoneyOrder) !== JSON.stringify(DEFAULT_MONEY_ORDER);
   api.accountPrefsSync(payload, force)
     .then((res) => {
@@ -991,8 +1030,9 @@ function pushAccountPrefsToCloud(force = false) {
           !hasCustomMoneyOrder;
         const hiddenPersisted = respVer >= 11 || curHidden.length === 0;
         const customCatsPersisted = respVer >= 13 || curCustomCats.length === 0;
+        const blocksPersisted = respVer >= 14 || curBlockRules.length === 0;
         try {
-          if (moneyPersisted && hiddenPersisted && customCatsPersisted) {
+          if (moneyPersisted && hiddenPersisted && customCatsPersisted && blocksPersisted) {
             localStorage.removeItem(LS_ACCOUNT_PREFS_DIRTY);
             localStorage.setItem(LS_ACCOUNT_PREFS_AT, String(Number(res.accountPrefs.updatedAt) || payload.updatedAt));
             localStorage.setItem(LS_ACCOUNT_PREFS_SYNCED_URL, state.url);
@@ -1016,6 +1056,9 @@ function reconcileCloudAccountPrefs(cloud, apiVersion) {
   const cloudCustomCats = Array.isArray(cloud.customCategories)
     ? normalizeCustomCategoriesWeb(cloud.customCategories)
     : [];
+  const cloudBlockRules = Array.isArray(cloud.customBlockRules)
+    ? normalizeCustomBlockRulesWeb(cloud.customBlockRules)
+    : [];
   const cloudAt = Number(cloud.updatedAt) || 0;
   const localDirty = localStorage.getItem(LS_ACCOUNT_PREFS_DIRTY) === "1";
   const localAt = Number(localStorage.getItem(LS_ACCOUNT_PREFS_AT) || 0);
@@ -1023,24 +1066,27 @@ function reconcileCloudAccountPrefs(cloud, apiVersion) {
   const curMoneySaved = savedMoneyOrder();
   const curHiddenSaved = savedMoneyHidden();
   const curCustomCats = loadCustomCategories();
+  const curBlockRules = loadCustomBlockRules();
   const hasCustomLocalMoney = curMoneySaved.length > 0 && JSON.stringify(curMoneySaved) !== JSON.stringify(DEFAULT_MONEY_ORDER);
-  const cloudEmpty = cloudAt <= 0 && cloudOrder.length === 0 && cloudAdded.length === 0 && cloudMoneyOrder.length === 0 && cloudHiddenMoney.length === 0 && cloudCustomCats.length === 0;
+  const cloudEmpty = cloudAt <= 0 && cloudOrder.length === 0 && cloudAdded.length === 0 && cloudMoneyOrder.length === 0 && cloudHiddenMoney.length === 0 && cloudCustomCats.length === 0 && cloudBlockRules.length === 0;
   const localHasCustomMoneyNotOnCloud = apiVersion >= 9 && cloudMoneyOrder.length === 0 && hasCustomLocalMoney;
   const localHasHiddenNotOnCloud = apiVersion >= 11 && cloudHiddenMoney.length === 0 && curHiddenSaved.length > 0;
   const localHasCustomCatsNotOnCloud = apiVersion >= 13 && cloudCustomCats.length === 0 && curCustomCats.length > 0;
+  const localHasBlocksNotOnCloud = apiVersion >= 14 && cloudBlockRules.length === 0 && curBlockRules.length > 0;
 
   if (
     localDirty ||
     localHasCustomMoneyNotOnCloud ||
     localHasHiddenNotOnCloud ||
     localHasCustomCatsNotOnCloud ||
-    (cloudEmpty && !alreadySynced && (savedAccountOrder().length > 0 || loadAddedAccounts().length > 0 || curMoneySaved.length > 0 || curHiddenSaved.length > 0 || curCustomCats.length > 0)) ||
+    localHasBlocksNotOnCloud ||
+    (cloudEmpty && !alreadySynced && (savedAccountOrder().length > 0 || loadAddedAccounts().length > 0 || curMoneySaved.length > 0 || curHiddenSaved.length > 0 || curCustomCats.length > 0 || curBlockRules.length > 0)) ||
     (localAt > cloudAt && localAt > 0)
   ) {
-    if (apiVersion >= 8) pushAccountPrefsToCloud(localDirty || localHasCustomMoneyNotOnCloud || localHasHiddenNotOnCloud || localHasCustomCatsNotOnCloud);
+    if (apiVersion >= 8) pushAccountPrefsToCloud(localDirty || localHasCustomMoneyNotOnCloud || localHasHiddenNotOnCloud || localHasCustomCatsNotOnCloud || localHasBlocksNotOnCloud);
     return;
   }
-  if (cloudOrder.length > 0 || cloudAdded.length > 0 || cloudMoneyOrder.length > 0 || Array.isArray(cloud.hiddenMoneySections) || (apiVersion >= 13 && Array.isArray(cloud.customCategories))) {
+  if (cloudOrder.length > 0 || cloudAdded.length > 0 || cloudMoneyOrder.length > 0 || Array.isArray(cloud.hiddenMoneySections) || (apiVersion >= 13 && Array.isArray(cloud.customCategories)) || (apiVersion >= 14 && Array.isArray(cloud.customBlockRules))) {
     if (cloudOrder.length > 0 || cloudAdded.length > 0) {
       saveAddedAccounts(cloudAdded, { sync: false });
       if (cloudOrder.length > 0) saveAccountOrder(cloudOrder, { sync: false });
@@ -1053,6 +1099,9 @@ function reconcileCloudAccountPrefs(cloud, apiVersion) {
     }
     if (apiVersion >= 13 && Array.isArray(cloud.customCategories)) {
       saveCustomCategories(cloudCustomCats, { sync: false });
+    }
+    if (apiVersion >= 14 && Array.isArray(cloud.customBlockRules)) {
+      saveCustomBlockRules(cloudBlockRules, { sync: false });
     }
     applyMoneyOrderToDom();
     try {
@@ -1223,6 +1272,13 @@ const api = {
   businessUpsert: (b) => bizOr(() => callApiAt(businessEndpoint(), "businessUpsert", { businessTransaction: b })),
   businessBatchUpsert: (list) => bizOr(() => callApiAt(businessEndpoint(), "businessBatchUpsert", { businessTransactions: list })),
   businessDelete: (id) => bizOr(() => callApiAt(businessEndpoint(), "businessDelete", { id })),
+  creditCardUpsert: (c) => localOr(() => callApi("creditCardUpsert", { creditCard: c })),
+  creditCardDelete: (id) => localOr(() => callApi("creditCardDelete", { id })),
+  creditInstallmentUpsert: (it) => localOr(() => callApi("creditInstallmentUpsert", { creditInstallment: it })),
+  creditInstallmentDelete: (id) => localOr(() => callApi("creditInstallmentDelete", { id })),
+  uploadReceiptPhoto: (txId, base64, fileName) => callApi("uploadReceiptPhoto", { txId, base64, fileName, mimeType: "image/jpeg" }),
+  getReceiptPhoto: (fileId) => callApi("getReceiptPhoto", { fileId }),
+  deleteReceiptPhoto: (fileId) => localOr(() => callApi("deleteReceiptPhoto", { fileId })),
   pushAllData: (payload) => callApi("pushAllData", payload),
   streakNoSpendToggle: (date, enabled) => localOr(() => callApi("streakNoSpendToggle", { date, enabled })),
   streakNoSpendSync: (dates, mode = "merge") => localOr(() => callApi("streakNoSpendSync", { dates, mode })),
@@ -1305,6 +1361,7 @@ function normalizeTx(t) {
     jumlah: Number(t.jumlah) || 0,
     sumber: String(t.sumber || ""),
     akun: String(t.akun || "Tunai").trim() || "Tunai",
+    receiptCloudId: String(t.receiptCloudId || "").trim(),
   };
 }
 
@@ -1475,6 +1532,12 @@ function applyData(data) {
   state.crypto = (data.crypto || []).filter((x) => x && x.id && x.coinId).map(normalizeCrypto);
   state.bankPockets = (data.bankPockets || []).filter((x) => x && x.id && x.bankName && x.name).map(normalizeBankPocket);
   state.bankDeposits = (data.bankDeposits || []).filter((x) => x && x.id && x.bankName && x.title).map(normalizeBankDeposit);
+  if (Array.isArray(data.creditCards)) {
+    state.creditCards = data.creditCards.filter((x) => x && x.id && x.name).map(normalizeCreditCardWeb);
+  }
+  if (Array.isArray(data.creditInstallments)) {
+    state.creditInstallments = data.creditInstallments.filter((x) => x && x.id && x.cardId).map(normalizeCreditInstallmentWeb);
+  }
   if (Array.isArray(data.businessTransactions)) {
     state.businessTransactions = data.businessTransactions.filter((x) => x && x.id && Number(x.jumlah) > 0).map(normalizeBusinessTx);
   }
@@ -1551,6 +1614,7 @@ function saveCache() {
       transactions: state.transactions, budgets: state.budgets, goals: state.goals, recurring: state.recurring,
       debts: state.debts, debtPayments: state.debtPayments, envelopes: state.envelopes, gifts: state.gifts,
       crypto: state.crypto, bankPockets: state.bankPockets, bankDeposits: state.bankDeposits,
+      creditCards: state.creditCards, creditInstallments: state.creditInstallments,
       businessTransactions: state.businessTransactions,
     }));
   } catch (e) { /* kuota penuh → abaikan, data tetap ada di memori */ }
@@ -3821,6 +3885,7 @@ function openMoneyOrderSheet() {
 
 function renderMoney() {
   applyMoneyOrderToDom();
+  renderMoneyCreditSummary();
   renderMoneyVaultSummary();
   renderMoneyCryptoSummary();
   renderMoneyEnvelopeSummary();
@@ -7742,7 +7807,7 @@ function renderSettings() {
       <details class="set-acc">
         <summary>
           <span class="set-ico"><svg class="ico"><use href="#i-sparkle"/></svg></span>
-          <span class="set-text"><span class="set-title" style="display:block">Gemini AI</span><span class="set-sub">${state.geminiKey ? "Scan struk & suara AI aktif" : "Opsional untuk scan struk & suara AI"}</span></span>
+          <span class="set-text"><span class="set-title" style="display:block">Gemini AI</span><span class="set-sub">${state.geminiKey ? "AI Finance Coach, scan struk & suara aktif" : "Opsional untuk AI Finance Coach, scan struk & suara"}</span></span>
           ${geminiBadge}
         </summary>
         <div class="set-acc-body">
@@ -7755,6 +7820,14 @@ function renderSettings() {
           </form>
         </div>
       </details>
+      <div class="set-row">
+        <span class="set-ico" style="background:var(--expense-soft);color:var(--expense)">🚫</span>
+        <div class="set-text">
+          <div class="set-title">Filter Blokir Mandiri <span class="set-pill-badge ${loadCustomBlockRules().length ? "active" : ""}" style="margin-left:4px">${loadCustomBlockRules().length} aturan</span></div>
+          <div class="set-sub">Blokir iklan/promo notifikasi bank &amp; e-wallet (tersinkron dengan HP).</div>
+        </div>
+        <button class="btn btn-soft btn-sm" type="button" data-action="open-block-rules">Atur</button>
+      </div>
     </section>
 
     ${appsSectionHtml}
@@ -8400,6 +8473,7 @@ function openScanReceiptModal() {
   let activeStream = null;
   let parsed = null;
   let lastImgUrl = "";
+  let lastImgBase64 = "";
 
   const stopCamera = () => {
     if (activeStream) {
@@ -8493,22 +8567,37 @@ function openScanReceiptModal() {
 
       resWrap.querySelector("#scanEditBtn").addEventListener("click", () => {
         if (parsed.akun) addAddedAccount(parsed.akun);
-        openTxForm({ prefill: parsed });
+        openTxForm({ prefill: { ...parsed, _photoDataUrl: lastImgUrl, _photoBase64: lastImgBase64 } });
       });
       resWrap.querySelector("#scanSaveBtn").addEventListener("click", async (e) => {
         errEl.textContent = "";
         if (!(parsed.jumlah > 0)) return (errEl.textContent = "Nominal tidak terbaca, klik Edit Lengkap.");
-        if (parsed.tipe === "Pengeluaran") {
+        const isCreditAcct = sameText(parsed.akun, "Kartu Kredit") ||
+          /kredivo|paylater/i.test(parsed.akun || "") ||
+          (state.creditCards || []).some((c) => c.active !== false && sameText(c.linkedAccount || c.name, parsed.akun));
+        if (parsed.tipe === "Pengeluaran" && !isCreditAcct) {
           const avail = balanceOf(parsed.akun);
           if (avail <= 0) return (errEl.textContent = `Saldo ${parsed.akun} kosong. Pilih dompet lain lewat Edit Lengkap.`);
           if (parsed.jumlah > avail) return (errEl.textContent = `Saldo ${parsed.akun} tidak cukup (sisa ${fmtRpRaw(avail)}).`);
         }
         try {
           addAddedAccount(parsed.akun);
-          await withBusy(e.currentTarget, "Menyimpan...", async () => { ensureOnline(); await api.saveTx(parsed); });
+          await withBusy(e.currentTarget, "Menyimpan...", async () => {
+            ensureOnline();
+            if (lastImgUrl && parsed.id) {
+              await receiptPhotoDb.put(parsed.id, lastImgUrl).catch(() => {});
+              if (!isLocalMode() && lastImgBase64) {
+                try {
+                  const up = await api.uploadReceiptPhoto(parsed.id, lastImgBase64, `struk_${parsed.id}.jpg`);
+                  if (up && up.ok && up.fileId) parsed.receiptCloudId = up.fileId;
+                } catch (upErr) { /* fallback tetap tersimpan lokal */ }
+              }
+            }
+            await api.saveTx(parsed);
+          });
           upsertById(state.transactions, normalizeTx(parsed));
           closeSheet();
-          toast("Hasil scan tersimpan ✨");
+          toast(lastImgUrl ? "Hasil scan & foto struk tersimpan ✨" : "Hasil scan tersimpan ✨");
           commitLocal();
         } catch (err) { errEl.textContent = err.message; }
       });
@@ -8520,6 +8609,7 @@ function openScanReceiptModal() {
       try {
         const comp = await compressImageFileToJpeg(blob);
         lastImgUrl = comp.dataUrl;
+        lastImgBase64 = comp.base64;
         imgWrap.classList.remove("hidden");
         imgWrap.innerHTML = `<img src="${comp.dataUrl}" alt="Preview struk" class="scan-preview-img" />`;
         const tx = await parseReceiptImageWithGemini(comp.base64, comp.mimeType);
@@ -8985,6 +9075,20 @@ function openTxForm({ tx = null, tipe = "Pengeluaran", prefill = null, akun = nu
         <label class="field"><span class="field-label">Tanggal</span><input type="date" id="fDate" value="${esc(initialDate)}" required /></label>
         <label class="field"><span class="field-label">Jam</span><input type="time" id="fTime" value="${esc(initialTime)}" /></label>
       </div>
+      <div class="field">
+        <span class="field-label">Foto Struk / Bukti (${isLocalMode() ? "Lokal Browser" : "Google Drive"})</span>
+        <div class="receipt-attach-box" id="fReceiptBox">
+          <img id="fReceiptPreview" class="receipt-preview-img hidden" alt="Pratinjau foto struk" />
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <label class="btn btn-soft btn-sm" style="cursor:pointer;margin:0">
+              📷 Pilih / Ganti Foto
+              <input type="file" id="fReceiptFile" accept="image/*" style="display:none" />
+            </label>
+            <button type="button" class="btn btn-ghost btn-sm hidden" id="fReceiptRemove">Hapus Foto</button>
+            <span id="fReceiptStatus" style="font-size:11.5px;color:var(--muted);font-weight:600"></span>
+          </div>
+        </div>
+      </div>
       <div class="form-error" role="alert"></div>
       <div class="form-actions">
         ${isEdit ? `<button type="button" class="btn btn-danger-soft" id="fDelete"><svg class="ico"><use href="#i-trash"/></svg>Hapus</button>` : ""}
@@ -8999,6 +9103,60 @@ function openTxForm({ tx = null, tipe = "Pengeluaran", prefill = null, akun = nu
     const initialAmountText = amount.value;
     bindAmountInput(amount);
     if (!isEdit) amount.setAttribute("autofocus", "");
+
+    // Lampiran foto struk (Hybrid Google Drive / IndexedDB Lokal)
+    let pendingPhotoDataUrl = (prefill && prefill._photoDataUrl) ? prefill._photoDataUrl : "";
+    let pendingPhotoBase64 = (prefill && prefill._photoBase64) ? prefill._photoBase64 : "";
+    let currentReceiptCloudId = tx ? (tx.receiptCloudId || "") : "";
+    let photoRemoved = false;
+    const rcPreview = body.querySelector("#fReceiptPreview");
+    const rcRemoveBtn = body.querySelector("#fReceiptRemove");
+    const rcStatus = body.querySelector("#fReceiptStatus");
+    const rcFileInp = body.querySelector("#fReceiptFile");
+    const renderPhotoPreview = (dataUrl, label = "") => {
+      if (dataUrl) {
+        rcPreview.src = dataUrl;
+        rcPreview.classList.remove("hidden");
+        rcRemoveBtn.classList.remove("hidden");
+        rcStatus.textContent = label || (isLocalMode() ? "Tersimpan lokal di browser" : "Akan diunggah ke Google Drive");
+      } else {
+        rcPreview.src = "";
+        rcPreview.classList.add("hidden");
+        rcRemoveBtn.classList.add("hidden");
+        rcStatus.textContent = label || "";
+      }
+    };
+    rcPreview.addEventListener("click", () => { if (rcPreview.src) openReceiptLightbox(rcPreview.src); });
+    if (pendingPhotoDataUrl) {
+      renderPhotoPreview(pendingPhotoDataUrl);
+    } else if (isEdit) {
+      loadReceiptPhotoDataUrl(tx).then((url) => {
+        if (url) renderPhotoPreview(url, currentReceiptCloudId ? "Tersimpan di Google Drive ✓" : "Tersimpan lokal ✓");
+      }).catch(() => {});
+    }
+    rcFileInp.addEventListener("change", async (ev) => {
+      const file = ev.target.files && ev.target.files[0];
+      if (!file) return;
+      try {
+        rcStatus.textContent = "Mengompres foto...";
+        const comp = await compressImageFileToJpeg(file, 1280, 0.76);
+        pendingPhotoDataUrl = comp.dataUrl;
+        pendingPhotoBase64 = comp.base64;
+        currentReceiptCloudId = "";
+        photoRemoved = false;
+        renderPhotoPreview(comp.dataUrl);
+      } catch (err) {
+        rcStatus.textContent = "Gagal membaca foto.";
+      }
+    });
+    rcRemoveBtn.addEventListener("click", () => {
+      pendingPhotoDataUrl = "";
+      pendingPhotoBase64 = "";
+      currentReceiptCloudId = "";
+      photoRemoved = true;
+      rcFileInp.value = "";
+      renderPhotoPreview("", "Foto dihapus");
+    });
 
     const updateSaldo = () => {
       const saldo = balanceOf(f.akun);
@@ -9101,8 +9259,11 @@ function openTxForm({ tx = null, tipe = "Pengeluaran", prefill = null, akun = nu
       if (!(jumlah > 0)) return setFormError(form, "Jumlah harus lebih dari 0");
       if (!parseIso(tanggal)) return setFormError(form, "Tanggal wajib diisi");
 
-      // Validasi saldo sama seperti aplikasi: pengeluaran tidak boleh melebihi saldo akun
-      if (f.tipe === "Pengeluaran") {
+      // Validasi saldo: izinkan Kartu Kredit / PayLater bersaldo minus sesuai limit
+      const isCreditAcct = sameText(f.akun, "Kartu Kredit") ||
+        /kredivo|paylater/i.test(f.akun || "") ||
+        (state.creditCards || []).some((c) => c.active !== false && sameText(c.linkedAccount || c.name, f.akun));
+      if (f.tipe === "Pengeluaran" && !isCreditAcct) {
         const current = balanceOf(f.akun);
         const giveBack = isEdit && isExpense(orig) && sameText(orig.akun, f.akun) ? orig.jumlah : 0;
         const available = current + giveBack;
@@ -9125,10 +9286,27 @@ function openTxForm({ tx = null, tipe = "Pengeluaran", prefill = null, akun = nu
         jumlah,
         sumber: isEdit ? (orig.sumber || "manual") : (prefill && prefill.sumber ? prefill.sumber : "web"),
         akun: f.akun || "Tunai",
+        receiptCloudId: currentReceiptCloudId,
       };
       try {
         await withBusy(body.querySelector("#fSave"), "Menyimpan...", async () => {
           ensureOnline();
+          if (photoRemoved) {
+            await receiptPhotoDb.del(f.id).catch(() => {});
+            if (isEdit && orig.receiptCloudId && !isLocalMode()) {
+              await api.deleteReceiptPhoto(orig.receiptCloudId).catch(() => {});
+            }
+          } else if (pendingPhotoDataUrl) {
+            await receiptPhotoDb.put(f.id, pendingPhotoDataUrl).catch(() => {});
+            if (!isLocalMode() && pendingPhotoBase64) {
+              try {
+                const up = await api.uploadReceiptPhoto(f.id, pendingPhotoBase64, `struk_${f.id}.jpg`);
+                if (up && up.ok && up.fileId) record.receiptCloudId = up.fileId;
+              } catch (upErr) {
+                toast("Foto tersimpan lokal browser (upload Drive butuh update/izin Code.gs v14).", "warn");
+              }
+            }
+          }
           if (isEdit) await api.updateTx(record); else await api.saveTx(record);
         });
         upsertById(state.transactions, normalizeTx(record));
@@ -9299,6 +9477,7 @@ function openTxDetail(tx) {
     <div class="tx-detail-list">
       ${rows.map(([k, v, raw]) => `<div class="tx-detail-row"><span>${k}</span><b>${raw ? v : v}</b></div>`).join("")}
     </div>
+    <div id="txDetailPhotoSlot" class="hidden" style="margin-top:12px"></div>
     <div class="form-actions">
       <button type="button" class="btn btn-ghost" data-sheet-close>Tutup</button>
       <button type="button" class="btn btn-primary" id="txDetailEditBtn"><svg class="ico"><use href="#i-edit"/></svg>Edit</button>
@@ -9309,6 +9488,20 @@ function openTxDetail(tx) {
       if (pair && pair.out && pair.inn) openTransferForm(pair);
       else openTxForm({ tx });
     });
+    const photoSlot = body.querySelector("#txDetailPhotoSlot");
+    loadReceiptPhotoDataUrl(tx).then((url) => {
+      if (!url || !photoSlot) return;
+      photoSlot.classList.remove("hidden");
+      photoSlot.innerHTML = `
+        <div class="receipt-attach-box">
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:800">
+            <span>${tx.receiptCloudId ? "☁️ Foto Struk · Google Drive" : "📱 Foto Struk · Lokal Browser"}</span>
+            <span style="color:var(--primary)">Ketuk perbesar</span>
+          </div>
+          <img src="${url}" class="receipt-preview-img" id="txDetailPhotoImg" alt="Foto struk" />
+        </div>`;
+      photoSlot.querySelector("#txDetailPhotoImg").addEventListener("click", () => openReceiptLightbox(url));
+    }).catch(() => {});
   });
 }
 
@@ -10164,6 +10357,7 @@ function exportBackupJson() {
       envelopeWebhookUrl: state.envCfg ? state.envCfg.url : "",
       envelopeWebhookSecret: state.envCfg ? state.envCfg.secret : "",
       noSpendCheckIns: loadNoSpendDates(),
+      customBlockRules: loadCustomBlockRules(),
     },
     transactions: state.transactions || [],
     budgets: state.budgets || [],
@@ -10176,6 +10370,8 @@ function exportBackupJson() {
     cryptoAssets: state.crypto || [],
     bankPockets: state.bankPockets || [],
     bankDeposits: state.bankDeposits || [],
+    creditCards: state.creditCards || [],
+    creditInstallments: state.creditInstallments || [],
     businessTransactions: state.businessTransactions || [],
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
@@ -10202,9 +10398,14 @@ function restoreBackupPayloadWeb(obj) {
     crypto: obj.cryptoAssets || obj.crypto || [],
     bankPockets: obj.bankPockets || [],
     bankDeposits: obj.bankDeposits || [],
+    creditCards: obj.creditCards || [],
+    creditInstallments: obj.creditInstallments || [],
     businessTransactions: obj.businessTransactions || [],
   };
   applyData(data);
+  if (Array.isArray(s.customBlockRules)) {
+    saveCustomBlockRules(s.customBlockRules, { sync: false });
+  }
   if (Array.isArray(s.addedAccounts)) {
     s.addedAccounts.forEach((a) => addAddedAccount(a));
   }
@@ -10367,6 +10568,8 @@ function openConnectCloudSheet() {
             crypto: state.crypto,
             bankPockets: state.bankPockets,
             bankDeposits: state.bankDeposits,
+            creditCards: state.creditCards,
+            creditInstallments: state.creditInstallments,
             businessTransactions: (state.bizCfg && state.bizCfg.url) ? [] : state.businessTransactions,
             noSpendCheckIns: loadNoSpendDates(),
             accountPrefs: currentAccountPrefsPayload(),
@@ -11192,6 +11395,9 @@ function bindEvents() {
     switch (d.action) {
       case "open-streak": return openStreakSheet();
       case "toggle-no-spend": return toggleNoSpendToday();
+      case "open-ai-finance": return openAiFinanceSheet();
+      case "open-credit-cards": return openCreditCardSheet();
+      case "open-block-rules": return openBlockRulesSheet();
       case "open-vault": return openBankVaultSheet(state.vaultBank || "Krom Bank");
       case "money-order": return openMoneyOrderSheet();
       case "add": return openAddMenu();
@@ -11487,3 +11693,587 @@ function init() {
 }
 
 document.addEventListener("DOMContentLoaded", init);
+
+
+// =========================================================================
+//  BIG UPDATE v3.9.0 — FOTO STRUK (DRIVE/LOKAL), KARTU KREDIT, AI FINANCE, FILTER BLOKIR
+// =========================================================================
+
+const receiptPhotoDb = (() => {
+  const DB_NAME = "catalyst_receipts_v1";
+  const STORE = "photos";
+  let dbPromise = null;
+  function openDb() {
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise((resolve, reject) => {
+      if (typeof indexedDB === "undefined") return reject(new Error("IndexedDB tidak tersedia"));
+      const req = indexedDB.open(DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    return dbPromise;
+  }
+  return {
+    async get(txId) {
+      if (!txId) return null;
+      const db = await openDb();
+      return new Promise((resolve) => {
+        const tx = db.transaction(STORE, "readonly");
+        const req = tx.objectStore(STORE).get(String(txId));
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      });
+    },
+    async put(txId, dataUrl) {
+      if (!txId || !dataUrl) return;
+      const db = await openDb();
+      return new Promise((resolve) => {
+        const tx = db.transaction(STORE, "readwrite");
+        tx.objectStore(STORE).put(String(dataUrl), String(txId));
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+    },
+    async del(txId) {
+      if (!txId) return;
+      const db = await openDb();
+      return new Promise((resolve) => {
+        const tx = db.transaction(STORE, "readwrite");
+        tx.objectStore(STORE).delete(String(txId));
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+    },
+  };
+})();
+
+async function loadReceiptPhotoDataUrl(tx) {
+  if (!tx || !tx.id) return null;
+  const cached = await receiptPhotoDb.get(tx.id).catch(() => null);
+  if (cached) return cached;
+  if (tx.receiptCloudId && !isLocalMode() && state.url) {
+    try {
+      const resp = await api.getReceiptPhoto(tx.receiptCloudId);
+      if (resp && resp.ok && resp.base64) {
+        const mime = resp.mimeType || "image/jpeg";
+        const dataUrl = `data:${mime};base64,${resp.base64}`;
+        await receiptPhotoDb.put(tx.id, dataUrl).catch(() => {});
+        return dataUrl;
+      }
+    } catch (e) { /* abaikan bila offline */ }
+  }
+  return null;
+}
+
+function openReceiptLightbox(src) {
+  const el = document.createElement("div");
+  el.className = "receipt-lightbox";
+  el.innerHTML = `<img src="${src}" alt="Foto struk penuh" />`;
+  el.addEventListener("click", () => el.remove());
+  document.body.appendChild(el);
+}
+
+// ---------------- Kartu Kredit & PayLater ----------------
+function normalizeCreditCardWeb(c) {
+  return {
+    id: String(c.id || uuid()).trim(),
+    name: String(c.name || "").trim().slice(0, 60),
+    issuer: String(c.issuer || "").trim().slice(0, 40),
+    cardType: String(c.cardType || "CREDIT_CARD").toUpperCase() === "PAYLATER" ? "PAYLATER" : "CREDIT_CARD",
+    lastFour: String(c.lastFour || "").replace(/\D/g, "").slice(-4),
+    creditLimit: Math.max(0, Number(c.creditLimit) || 0),
+    billingDay: clamp(Number(c.billingDay) || 15, 1, 28),
+    dueDay: clamp(Number(c.dueDay) || 5, 1, 28),
+    linkedAccount: String(c.linkedAccount || c.name || "Kartu Kredit").trim().slice(0, 60),
+    accentHex: /^#[0-9A-Fa-f]{6}$/.test(String(c.accentHex || "")) ? String(c.accentHex) : "#1E3A8A",
+    active: c.active !== false,
+  };
+}
+
+function normalizeCreditInstallmentWeb(it) {
+  const tenor = clamp(Number(it.tenorMonths) || 3, 1, 120);
+  const paid = clamp(Number(it.paidMonths) || 0, 0, tenor);
+  const total = Math.max(0, Number(it.totalAmount) || 0);
+  const monthly = Number(it.monthlyAmount) > 0 ? Number(it.monthlyAmount) : Math.round(total / tenor);
+  return {
+    id: String(it.id || uuid()).trim(),
+    cardId: String(it.cardId || "").trim(),
+    title: String(it.title || "").trim().slice(0, 80),
+    totalAmount: total,
+    tenorMonths: tenor,
+    paidMonths: paid,
+    monthlyAmount: monthly,
+    interestRateMonthly: Math.max(0, Number(it.interestRateMonthly) || 0),
+    startDate: parseIso(it.startDate) ? String(it.startDate) : todayIso(),
+    catatan: String(it.catatan || "").trim().slice(0, 160),
+    active: it.active !== false && paid < tenor,
+  };
+}
+
+function nextOccurrenceDayWeb(dayOfMonth) {
+  const now = new Date();
+  const safeDay = clamp(Number(dayOfMonth) || 1, 1, 28);
+  let y = now.getFullYear();
+  let m = now.getMonth();
+  if (safeDay < now.getDate()) { m += 1; if (m > 11) { m = 0; y += 1; } }
+  const target = new Date(y, m, safeDay);
+  const todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const days = Math.max(0, Math.round((target - todayMid) / 86400000));
+  return { iso: `${y}-${pad2(m + 1)}-${pad2(safeDay)}`, days };
+}
+
+function summarizeCreditCardWeb(card) {
+  const acc = card.linkedAccount || card.name;
+  const rawBal = accountBalances();
+  const key = Object.keys(rawBal).find((k) => sameText(k, acc));
+  const accBal = key ? Number(rawBal[key]) || 0 : 0;
+  const revolvingUsed = Math.max(0, -accBal);
+  const activeInst = (state.creditInstallments || []).filter((it) => it.cardId === card.id && it.active !== false && it.paidMonths < it.tenorMonths);
+  const instRemaining = activeInst.reduce((s, it) => s + Math.max(0, (it.tenorMonths - it.paidMonths) * it.monthlyAmount), 0);
+  const monthlyInstDue = activeInst.reduce((s, it) => s + (it.monthlyAmount || 0), 0);
+  const totalUsed = revolvingUsed + instRemaining;
+  const available = Math.max(0, card.creditLimit - totalUsed);
+  const utilPct = card.creditLimit > 0 ? (totalUsed / card.creditLimit) * 100 : 0;
+  const due = nextOccurrenceDayWeb(card.dueDay);
+  return {
+    card,
+    revolvingUsed,
+    instRemaining,
+    monthlyInstDue,
+    estimatedBill: revolvingUsed + monthlyInstDue,
+    totalUsed,
+    available,
+    utilPct,
+    dueIso: due.iso,
+    daysUntilDue: due.days,
+    activeInst,
+  };
+}
+
+function renderMoneyCreditSummary() {
+  const el = document.getElementById("moneyCreditSummary");
+  if (!el) return;
+  const cards = (state.creditCards || []).filter((c) => c.active !== false).map(summarizeCreditCardWeb);
+  if (cards.length === 0) {
+    el.innerHTML = `<div class="hint" style="margin:0">Belum ada Kartu Kredit / PayLater. Ketuk <b>Kelola ›</b> untuk menambah limit, jadwal jatuh tempo &amp; cicilan.</div>`;
+    return;
+  }
+  const totalLimit = cards.reduce((s, x) => s + x.card.creditLimit, 0);
+  const totalUsed = cards.reduce((s, x) => s + x.totalUsed, 0);
+  const totalAvail = Math.max(0, totalLimit - totalUsed);
+  const pct = totalLimit > 0 ? Math.round((totalUsed / totalLimit) * 100) : 0;
+  cards.sort((a, b) => a.daysUntilDue - b.daysUntilDue);
+  const nearest = cards[0];
+  el.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:var(--surface-2);cursor:pointer" data-action="open-credit-cards">
+      <div>
+        <div style="font-size:11.5px;color:var(--muted);font-weight:700">${cards.length} Kartu · Terpakai ${pct}%</div>
+        <div style="font-size:17px;font-weight:900;font-variant-numeric:tabular-nums">${esc(fmtRp(totalUsed))}</div>
+        <div style="font-size:11.5px;color:var(--muted);font-weight:600">Tempo terdekat: ${esc(nearest.card.name)} (${nearest.daysUntilDue} hr lagi)</div>
+      </div>
+      <div style="text-align:right">
+        <div style="font-size:11px;color:var(--muted);font-weight:700">Sisa Limit</div>
+        <div style="font-size:14px;font-weight:800;color:#059669;font-variant-numeric:tabular-nums">${esc(fmtRp(totalAvail))}</div>
+      </div>
+    </div>`;
+}
+
+function openCreditCardSheet() {
+  const draw = (body) => {
+    const sums = (state.creditCards || []).filter((c) => c.active !== false).map(summarizeCreditCardWeb).sort((a, b) => a.daysUntilDue - b.daysUntilDue);
+    const totalLimit = sums.reduce((s, x) => s + x.card.creditLimit, 0);
+    const totalUsed = sums.reduce((s, x) => s + x.totalUsed, 0);
+    const pct = totalLimit > 0 ? Math.round((totalUsed / totalLimit) * 100) : 0;
+    body.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px">
+        <div>
+          <div style="font-size:11.5px;color:var(--muted);font-weight:700">Total Limit Terpakai (${pct}%)</div>
+          <div style="font-size:22px;font-weight:900;font-variant-numeric:tabular-nums">${esc(fmtRp(totalUsed))} <small style="font-size:12px;color:var(--muted)">/ ${esc(fmtRp(totalLimit))}</small></div>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" id="ccAddCardBtn">+ Kartu</button>
+      </div>
+      ${sums.length === 0
+        ? emptyState("💳", "Belum ada Kartu Kredit / PayLater terdaftar.")
+        : `<div class="vault-list">${sums.map((s) => {
+            const c = s.card;
+            return `
+              <div class="cc-card">
+                <div class="cc-card-top" style="background:${esc(c.accentHex)}">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                    <div>
+                      <b style="font-size:15px">${esc(c.name)}</b>
+                      <div style="font-size:11.5px;opacity:0.85">${c.cardType === "PAYLATER" ? "PayLater" : "Kartu Kredit"}${c.issuer ? ` · ${esc(c.issuer)}` : ""}${c.lastFour ? ` •••• ${esc(c.lastFour)}` : ""}</div>
+                    </div>
+                    <button type="button" class="btn btn-sm" style="background:rgba(255,255,255,0.2);color:#fff" data-cc-edit="${esc(c.id)}">Edit</button>
+                  </div>
+                  <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:10px">
+                    <div>
+                      <div style="font-size:11px;opacity:0.8">Estimasi Tagihan</div>
+                      <b style="font-size:18px;font-variant-numeric:tabular-nums">${esc(fmtRp(s.estimatedBill))}</b>
+                    </div>
+                    <span style="font-size:11px;font-weight:800;background:${s.daysUntilDue <= 5 ? "#E11D48" : "rgba(255,255,255,0.2)"};padding:3px 9px;border-radius:999px">
+                      ${s.daysUntilDue === 0 ? "Jatuh tempo hari ini" : `Tempo ${s.daysUntilDue} hr lagi`}
+                    </span>
+                  </div>
+                </div>
+                <div class="cc-card-body">
+                  <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700">
+                    <span>Terpakai ${esc(fmtRp(s.totalUsed))} (${Math.round(s.utilPct)}%)</span>
+                    <span style="color:#059669">Sisa ${esc(fmtRp(s.available))}</span>
+                  </div>
+                  <div class="acct-bar"><span style="width:${clamp(Math.round(s.utilPct), 0, 100)}%"></span></div>
+                  <div style="font-size:11.5px;color:var(--muted);font-weight:600">Cetak tgl ${c.billingDay} · Jatuh tempo ${esc(dateLabel(s.dueIso, true))} · Akun: ${esc(c.linkedAccount)}</div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap">
+                    <button type="button" class="btn btn-primary btn-sm" style="flex:1" data-cc-pay="${esc(c.id)}">Bayar Tagihan</button>
+                    <button type="button" class="btn btn-soft btn-sm" style="flex:1" data-cc-add-inst="${esc(c.id)}">+ Cicilan</button>
+                  </div>
+                  ${s.activeInst.length > 0 ? `
+                    <div style="display:flex;flex-direction:column;gap:6px;margin-top:4px">
+                      ${s.activeInst.map((it) => `
+                        <div class="cc-inst-row">
+                          <div>
+                            <b>${esc(it.title)}</b>
+                            <div style="font-size:11px;color:var(--muted)">${it.paidMonths}/${it.tenorMonths} bln · ${esc(fmtRp(it.monthlyAmount))}/bln</div>
+                          </div>
+                          <div style="display:flex;gap:4px">
+                            <button type="button" class="btn btn-soft btn-sm" data-cc-adv-inst="${esc(it.id)}">+1 Bln</button>
+                            <button type="button" class="btn btn-danger-soft btn-sm" data-cc-del-inst="${esc(it.id)}">✕</button>
+                          </div>
+                        </div>`).join("")}
+                    </div>` : ""}
+                </div>
+              </div>`;
+          }).join("")}</div>`}
+    `;
+
+    body.querySelector("#ccAddCardBtn").addEventListener("click", () => openCreditCardFormWeb(null));
+    body.querySelectorAll("[data-cc-edit]").forEach((b) => b.addEventListener("click", () => {
+      const c = (state.creditCards || []).find((x) => x.id === b.dataset.ccEdit);
+      if (c) openCreditCardFormWeb(c);
+    }));
+    body.querySelectorAll("[data-cc-pay]").forEach((b) => b.addEventListener("click", () => {
+      const c = (state.creditCards || []).find((x) => x.id === b.dataset.ccPay);
+      if (c) openPayCreditCardFormWeb(summarizeCreditCardWeb(c));
+    }));
+    body.querySelectorAll("[data-cc-add-inst]").forEach((b) => b.addEventListener("click", () => {
+      const c = (state.creditCards || []).find((x) => x.id === b.dataset.ccAddInst);
+      if (c) openCreditInstallmentFormWeb(c);
+    }));
+    body.querySelectorAll("[data-cc-adv-inst]").forEach((b) => b.addEventListener("click", async () => {
+      const it = (state.creditInstallments || []).find((x) => x.id === b.dataset.ccAdvInst);
+      if (!it) return;
+      const next = normalizeCreditInstallmentWeb({ ...it, paidMonths: Math.min(it.tenorMonths, it.paidMonths + 1) });
+      upsertById(state.creditInstallments, next);
+      if (!isLocalMode() && state.url) await safe(() => api.creditInstallmentUpsert(next));
+      commitLocal();
+      toast(next.paidMonths >= next.tenorMonths ? `Cicilan "${next.title}" LUNAS! 🎉` : `Cicilan "${next.title}" (${next.paidMonths}/${next.tenorMonths} bln)`);
+      draw(body);
+    }));
+    body.querySelectorAll("[data-cc-del-inst]").forEach((b) => b.addEventListener("click", async () => {
+      const id = b.dataset.ccDelInst;
+      if (!(await askConfirm("Hapus cicilan ini?", { yes: "Hapus" }))) return;
+      removeById(state.creditInstallments, id);
+      if (!isLocalMode() && state.url) await safe(() => api.creditInstallmentDelete(id));
+      commitLocal();
+      draw(body);
+    }));
+  };
+  openSheet("💳 Kartu Kredit & PayLater", "<div></div>", draw, { wide: true });
+}
+
+function openCreditCardFormWeb(existing = null) {
+  const isNew = !existing;
+  const c = existing ? { ...existing } : {
+    id: uuid(), name: "", issuer: "", cardType: "CREDIT_CARD", lastFour: "",
+    creditLimit: 0, billingDay: 15, dueDay: 5, linkedAccount: "", accentHex: "#1E3A8A", active: true,
+  };
+  const html = `
+    <form class="form" id="ccForm">
+      <div class="seg seg-full" style="margin-bottom:8px">
+        <button type="button" class="seg-btn ${c.cardType === "CREDIT_CARD" ? "active" : ""}" data-cctype="CREDIT_CARD">Kartu Kredit</button>
+        <button type="button" class="seg-btn ${c.cardType === "PAYLATER" ? "active" : ""}" data-cctype="PAYLATER">PayLater</button>
+      </div>
+      <label class="field"><span class="field-label">Nama Kartu / PayLater</span><input id="ccName" required placeholder="Mis. BCA Everyday, Kredivo" value="${esc(c.name)}" /></label>
+      <div class="row-2">
+        <label class="field"><span class="field-label">Penerbit</span><input id="ccIssuer" placeholder="BCA / Kredivo" value="${esc(c.issuer)}" /></label>
+        <label class="field"><span class="field-label">4 Digit Akhir</span><input id="ccLast4" maxlength="4" value="${esc(c.lastFour)}" /></label>
+      </div>
+      <label class="field"><span class="field-label">Total Limit (Rp)</span><input id="ccLimit" type="number" min="1" required value="${c.creditLimit || ""}" /></label>
+      <div class="row-2">
+        <label class="field"><span class="field-label">Tgl Cetak (1-28)</span><input id="ccBill" type="number" min="1" max="28" value="${c.billingDay}" /></label>
+        <label class="field"><span class="field-label">Jatuh Tempo (1-28)</span><input id="ccDue" type="number" min="1" max="28" value="${c.dueDay}" /></label>
+      </div>
+      <label class="field"><span class="field-label">Akun Transaksi (opsional)</span><input id="ccAcct" placeholder="Kosong = sama dgn nama kartu" value="${esc(c.linkedAccount)}" /></label>
+      <div class="form-actions">
+        ${!isNew ? `<button type="button" class="btn btn-danger-soft" id="ccDelBtn">Hapus</button>` : ""}
+        <button type="button" class="btn btn-ghost" id="ccBackBtn">Kembali</button>
+        <button type="submit" class="btn btn-primary" id="ccSaveBtn">Simpan</button>
+      </div>
+    </form>`;
+  openSheet(isNew ? "Tambah Kartu / PayLater" : `Edit ${c.name}`, html, (body) => {
+    let type = c.cardType;
+    body.querySelectorAll("[data-cctype]").forEach((b) => b.addEventListener("click", () => {
+      type = b.dataset.cctype;
+      body.querySelectorAll("[data-cctype]").forEach((x) => x.classList.toggle("active", x.dataset.cctype === type));
+    }));
+    body.querySelector("#ccBackBtn").addEventListener("click", openCreditCardSheet);
+    const delBtn = body.querySelector("#ccDelBtn");
+    if (delBtn) delBtn.addEventListener("click", async () => {
+      if (!(await askConfirm(`Hapus kartu "${c.name}"?`, { yes: "Hapus" }))) return;
+      removeById(state.creditCards, c.id);
+      if (!isLocalMode() && state.url) await safe(() => api.creditCardDelete(c.id));
+      commitLocal();
+      openCreditCardSheet();
+    });
+    body.querySelector("#ccForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const name = body.querySelector("#ccName").value.trim();
+      const limit = Number(body.querySelector("#ccLimit").value) || 0;
+      if (!name || !(limit > 0)) return toast("Isi nama kartu dan limit > 0.", "error");
+      const next = normalizeCreditCardWeb({
+        ...c,
+        name,
+        issuer: body.querySelector("#ccIssuer").value.trim(),
+        cardType: type,
+        lastFour: body.querySelector("#ccLast4").value.trim(),
+        creditLimit: limit,
+        billingDay: Number(body.querySelector("#ccBill").value) || 15,
+        dueDay: Number(body.querySelector("#ccDue").value) || 5,
+        linkedAccount: body.querySelector("#ccAcct").value.trim() || name,
+      });
+      upsertById(state.creditCards, next);
+      addAddedAccount(next.linkedAccount);
+      if (!isLocalMode() && state.url) await safe(() => api.creditCardUpsert(next));
+      commitLocal();
+      toast(`Kartu ${next.name} tersimpan ✓`);
+      openCreditCardSheet();
+    });
+  });
+}
+
+function openCreditInstallmentFormWeb(card) {
+  const html = `
+    <form class="form" id="ccInstForm">
+      <label class="field"><span class="field-label">Nama Barang / Cicilan</span><input id="ciTitle" required placeholder="Mis. Laptop, HP, Tiket" /></label>
+      <label class="field"><span class="field-label">Total Harga Pokok (Rp)</span><input id="ciTotal" type="number" min="1" required /></label>
+      <div class="row-2">
+        <label class="field"><span class="field-label">Tenor (bulan)</span><input id="ciTenor" type="number" min="1" max="120" value="6" /></label>
+        <label class="field"><span class="field-label">Sudah Bayar (bln)</span><input id="ciPaid" type="number" min="0" value="0" /></label>
+      </div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-ghost" id="ciBack">Kembali</button>
+        <button type="submit" class="btn btn-primary">Simpan Cicilan</button>
+      </div>
+    </form>`;
+  openSheet(`+ Cicilan · ${card.name}`, html, (body) => {
+    body.querySelector("#ciBack").addEventListener("click", openCreditCardSheet);
+    body.querySelector("#ccInstForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const title = body.querySelector("#ciTitle").value.trim();
+      const total = Number(body.querySelector("#ciTotal").value) || 0;
+      const tenor = clamp(Number(body.querySelector("#ciTenor").value) || 6, 1, 120);
+      const paid = clamp(Number(body.querySelector("#ciPaid").value) || 0, 0, tenor);
+      if (!title || !(total > 0)) return toast("Isi nama cicilan & nominal > 0.", "error");
+      const item = normalizeCreditInstallmentWeb({
+        id: uuid(), cardId: card.id, title, totalAmount: total, tenorMonths: tenor, paidMonths: paid,
+        monthlyAmount: Math.round(total / tenor), startDate: todayIso(), active: paid < tenor,
+      });
+      upsertById(state.creditInstallments, item);
+      if (!isLocalMode() && state.url) await safe(() => api.creditInstallmentUpsert(item));
+      commitLocal();
+      toast(`Cicilan "${title}" tersimpan ✓`);
+      openCreditCardSheet();
+    });
+  });
+}
+
+function openPayCreditCardFormWeb(sum) {
+  const sources = allAccountNames().filter((a) => !sameText(a, sum.card.linkedAccount));
+  const html = `
+    <form class="form" id="ccPayForm">
+      <label class="field"><span class="field-label">Bayar dari Dompet / Bank</span>
+        <select id="cpSource">${sources.map((a) => `<option value="${esc(a)}">${esc(a)}</option>`).join("")}</select>
+      </label>
+      <label class="field"><span class="field-label">Nominal Pembayaran (Rp)</span>
+        <input id="cpAmount" type="number" min="1" required value="${Math.round(sum.estimatedBill) || ""}" />
+      </label>
+      <div class="form-actions">
+        <button type="button" class="btn btn-ghost" id="cpBack">Kembali</button>
+        <button type="submit" class="btn btn-primary">Bayar Sekarang</button>
+      </div>
+    </form>`;
+  openSheet(`Bayar Tagihan · ${sum.card.name}`, html, (body) => {
+    body.querySelector("#cpBack").addEventListener("click", openCreditCardSheet);
+    body.querySelector("#ccPayForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fromAkun = body.querySelector("#cpSource").value;
+      const jumlah = Number(body.querySelector("#cpAmount").value) || 0;
+      if (!fromAkun || !(jumlah > 0)) return toast("Nominal harus > 0.", "error");
+      const payload = {
+        fromAkun, toAkun: sum.card.linkedAccount, jumlah,
+        tanggal: todayIso(), jam: nowHms(),
+        deskripsi: `Bayar tagihan ${sum.card.name}`,
+        outId: uuid(), inId: uuid(),
+      };
+      await api.transfer(payload);
+      transferLegs(payload).forEach((leg) => upsertById(state.transactions, leg));
+      commitLocal();
+      toast(`Tagihan ${sum.card.name} (${fmtRpRaw(jumlah)}) dibayar ✓`);
+      openCreditCardSheet();
+    });
+  });
+}
+
+// ---------------- AI Finance Coach (Web) ----------------
+function buildAiFinanceSnapshotWeb() {
+  const ym = currentYM();
+  const t = monthTotals(ym);
+  const byCat = expenseByCategory(ym);
+  const topCats = Object.entries(byCat).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const savingsRate = t.income > 0 ? ((t.income - t.expense) / t.income) * 100 : 0;
+  const totalCash = Object.values(accountBalances()).reduce((a, b) => a + b, 0);
+  const locked = (state.bankDeposits || []).filter((d) => d.status === "ACTIVE").reduce((s, d) => s + d.principal, 0);
+  const cryptoVal = cryptoPortfolioTotals().totalValue;
+  const netWorth = totalCash + locked + cryptoVal;
+  const warnings = (state.budgets || [])
+    .filter((b) => b.bulan === ym && b.enabled !== false)
+    .map(budgetView)
+    .filter((v) => v.pct >= 80)
+    .map((v) => `${v.b.kategori} (${Math.round(v.pct)}%)`);
+  let score = 60 + (savingsRate >= 30 ? 25 : savingsRate >= 20 ? 18 : savingsRate >= 10 ? 10 : savingsRate >= 0 ? 4 : -15) - Math.min(18, warnings.length * 6);
+  score = clamp(score, 10, 100);
+  const label = score >= 80 ? "Sangat Sehat" : score >= 65 ? "Sehat" : score >= 45 ? "Perlu Perhatian" : "Rawan Defisit";
+  const promptContext = [
+    `Tanggal: ${todayIso()} (${monthLabel(ym)})`,
+    `Total Aset Bersih: ${fmtRpRaw(netWorth)} (Kas ${fmtRpRaw(totalCash)}, Deposito ${fmtRpRaw(locked)}, Crypto ${fmtRpRaw(cryptoVal)})`,
+    `Pemasukan: ${fmtRpRaw(t.income)} | Pengeluaran: ${fmtRpRaw(t.expense)} | Rasio Tabungan: ${savingsRate.toFixed(1)}%`,
+    topCats.length ? `Top Pengeluaran: ${topCats.map(([k, v]) => `${k} ${fmtRpRaw(v)}`).join(", ")}` : "Belum ada pengeluaran bulan ini.",
+    warnings.length ? `Budget >= 80%: ${warnings.join(", ")}` : "Semua budget aman.",
+    `Skor Kesehatan Keuangan: ${score}/100 (${label})`,
+  ].join("\n");
+  return { ym, t, topCats, savingsRate, netWorth, warnings, score, label, promptContext };
+}
+
+function openAiFinanceSheet() {
+  const snap = buildAiFinanceSnapshotWeb();
+  const quickPrompts = [
+    "Evaluasi keuanganku bulan ini",
+    "Di mana pengeluaranku paling boros?",
+    "Cek budget yang rawan jebol",
+    "Berapa idealnya nabung bulan ini?",
+  ];
+  const messages = [{
+    role: "bot",
+    text: `Halo! Skor kesehatan keuanganmu bulan ${monthLabel(snap.ym)} adalah ${snap.score}/100 (${snap.label}). Pilih pertanyaan cepat atau ketik pertanyaanmu di bawah.`,
+  }];
+  let sending = false;
+
+  const draw = (body) => {
+    const scoreBg = snap.score >= 80 ? "#D1FAE5" : snap.score >= 60 ? "#EDE9FE" : "#FFE4E6";
+    const scoreFg = snap.score >= 80 ? "#047857" : snap.score >= 60 ? "#6D28D9" : "#BE123C";
+    body.innerHTML = `
+      <div class="ai-health-strip">
+        <div class="ai-score-box" style="background:${scoreBg};color:${scoreFg}">${snap.score}</div>
+        <div style="flex:1;min-width:0">
+          <b style="display:block;font-size:14px">Skor Keuangan · ${esc(snap.label)}</b>
+          <small style="color:var(--muted);font-weight:700">Tabungan ${Math.round(snap.savingsRate)}% · Aset ${esc(fmtRp(snap.netWorth))}</small>
+        </div>
+      </div>
+      <div class="ai-chat-box" id="aiChatBox">
+        ${messages.map((m) => `<div class="ai-msg ${m.role}">${esc(m.text)}</div>`).join("")}
+        ${sending ? `<div class="ai-msg bot">Menganalisis data keuanganmu...</div>` : ""}
+      </div>
+      <div class="ai-prompts-row">
+        ${quickPrompts.map((p) => `<button type="button" class="ai-prompt-chip" data-ai-q="${esc(p)}">${esc(p)}</button>`).join("")}
+      </div>
+      <form class="ai-input-row" id="aiAskForm">
+        <input type="text" id="aiAskInput" placeholder="Tanya soal pengeluaran, budget, tabungan..." autocomplete="off" ${sending ? "disabled" : ""} />
+        <button type="submit" class="btn btn-primary btn-sm" ${sending ? "disabled" : ""}>Kirim</button>
+      </form>
+    `;
+    const box = body.querySelector("#aiChatBox");
+    if (box) box.scrollTop = box.scrollHeight;
+
+    const askQuestion = async (q) => {
+      if (!q || sending) return;
+      messages.push({ role: "user", text: q });
+      sending = true;
+      draw(body);
+      const key = state.geminiKey || loadGeminiKey();
+      let reply = "";
+      if (key) {
+        try {
+          const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: `Kamu adalah Catalyst AI Finance (bahasa Indonesia, ringkas, praktis, gunakan HANYA data di bawah):\n${snap.promptContext}\n\nPertanyaan: ${q}` }] }],
+              generationConfig: { temperature: 0.35, maxOutputTokens: 600, thinkingConfig: { thinkingBudget: 0 } },
+            }),
+          });
+          const data = await resp.json();
+          if (resp.ok) {
+            reply = (((data.candidates || [])[0] || {}).content || {}).parts?.[0]?.text?.trim() || "";
+          }
+        } catch (e) { /* lanjut fallback lokal */ }
+      }
+      if (!reply) {
+        reply = `Ringkasan lokal ${monthLabel(snap.ym)}:\n• Total Aset: ${fmtRpRaw(snap.netWorth)}\n• Pemasukan: ${fmtRpRaw(snap.t.income)} | Pengeluaran: ${fmtRpRaw(snap.t.expense)} (Tabungan ${snap.savingsRate.toFixed(1)}%)\n${snap.topCats.length ? `• Pos terbesar: ${snap.topCats.slice(0, 3).map(([k, v]) => `${k} (${fmtRpRaw(v)})`).join(", ")}\n` : ""}${snap.warnings.length ? `• Budget ≥80%: ${snap.warnings.join(", ")}\n` : "• Semua budget aman.\n"}\n💡 Isi Gemini API Key di Pengaturan untuk diskusi bebas dengan AI.`;
+      }
+      sending = false;
+      messages.push({ role: "bot", text: reply });
+      draw(body);
+    };
+
+    body.querySelectorAll("[data-ai-q]").forEach((b) => b.addEventListener("click", () => askQuestion(b.dataset.aiQ)));
+    body.querySelector("#aiAskForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const inp = body.querySelector("#aiAskInput");
+      askQuestion((inp.value || "").trim());
+    });
+  };
+  openSheet("✨ AI Finance Coach", "<div></div>", draw, { wide: true });
+}
+
+// ---------------- Filter Blokir Mandiri (Sync Cloud dengan Android) ----------------
+function openBlockRulesSheet() {
+  const draw = (body) => {
+    const rules = loadCustomBlockRules();
+    body.innerHTML = `
+      <p style="font-size:12.5px;color:var(--muted);margin:0 0 10px">Kata atau frasa iklan yang diblokir di sini otomatis tersinkron ke aplikasi Android (MacroDroid) lewat Cloud.</p>
+      <form class="form" id="blkForm" style="margin-bottom:14px">
+        <label class="field"><span class="field-label">Kata / Frasa Diblokir</span><input id="blkPat" required placeholder="Mis. limit buat kamu, cicilan 0%, dana kaget" /></label>
+        <label class="field"><span class="field-label">Khusus App (opsional)</span><input id="blkApp" placeholder="Kosong = semua app (mis. GoPay / DANA)" /></label>
+        <button type="submit" class="btn btn-primary btn-sm">+ Tambah Aturan Blokir</button>
+      </form>
+      <div class="vault-list">
+        ${rules.length === 0 ? emptyState("🚫", "Belum ada aturan blokir mandiri.") : rules.map((r) => `
+          <div class="cc-inst-row">
+            <div>
+              <b>"${esc(r.pattern)}"</b>
+              <div style="font-size:11px;color:var(--muted)">${r.appFilter ? `Khusus: ${esc(r.appFilter)}` : "Semua aplikasi"}</div>
+            </div>
+            <button type="button" class="btn btn-danger-soft btn-sm" data-blk-del="${esc(r.id)}">Hapus</button>
+          </div>`).join("")}
+      </div>
+    `;
+    body.querySelector("#blkForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const pat = body.querySelector("#blkPat").value.trim();
+      const app = body.querySelector("#blkApp").value.trim();
+      if (pat.length < 2) return toast("Pola minimal 2 karakter.", "error");
+      saveCustomBlockRules([{ id: uuid(), pattern: pat, appFilter: app, createdAt: Date.now() }, ...loadCustomBlockRules()]);
+      toast(`Aturan blokir "${pat}" disimpan & disinkronkan ✓`);
+      draw(body);
+    });
+    body.querySelectorAll("[data-blk-del]").forEach((b) => b.addEventListener("click", () => {
+      saveCustomBlockRules(loadCustomBlockRules().filter((r) => r.id !== b.dataset.blkDel));
+      draw(body);
+    }));
+  };
+  openSheet("🚫 Filter Blokir Mandiri", "<div></div>", draw);
+}

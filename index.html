@@ -526,6 +526,7 @@
                             <h2>💡 Ringkasan &amp; Insight Pintar</h2>
                             <div class="card-sub" id="statsInsightSub">Analisis pola pemasukan &amp; pengeluaran bulan ini</div>
                         </div>
+                        <button class="btn btn-soft btn-sm" type="button" data-action="open-ai-finance">✨ AI Finance ›</button>
                     </div>
                     <div id="statsInsights"></div>
                 </section>
@@ -619,10 +620,15 @@
                 <span class="sparkle s2" aria-hidden="true">✦</span>
                 <div class="hero-title-row">
                     <h1>👛 Money</h1>
-                    <button class="hero-btn hero-btn-bare" id="moneyFilterBtn" type="button" data-action="money-order" title="Filter &amp; atur urutan menu Money" aria-label="Filter &amp; Atur Tata Letak Money">
-                        <svg class="ico"><use href="#i-tune"/></svg>
-                        <span class="env-sort-dot hidden" id="moneyFilterDot" aria-hidden="true"></span>
-                    </button>
+                    <div style="display:flex;align-items:center;gap:4px">
+                        <button class="hero-btn hero-btn-bare" type="button" data-action="open-ai-finance" title="AI Finance Coach" aria-label="Buka AI Finance">
+                            ✨
+                        </button>
+                        <button class="hero-btn hero-btn-bare" id="moneyFilterBtn" type="button" data-action="money-order" title="Filter &amp; atur urutan menu Money" aria-label="Filter &amp; Atur Tata Letak Money">
+                            <svg class="ico"><use href="#i-tune"/></svg>
+                            <span class="env-sort-dot hidden" id="moneyFilterDot" aria-hidden="true"></span>
+                        </button>
+                    </div>
                 </div>
                 <p class="hero-sub">Kelola hutang &amp; cicilan, budget bulanan, goal tabungan, dan jadwal rutin.</p>
             </header>
@@ -638,6 +644,16 @@
                     <div id="debtSummaryTiles" class="debt-tiles"></div>
                     <div id="debtControls" class="debt-controls"></div>
                     <div id="debtList" class="debt-list"></div>
+                </section>
+                <section class="card span-2" id="moneyCreditCard" data-money-sec="credit">
+                    <div class="card-head">
+                        <div>
+                            <h2>💳 Kartu Kredit &amp; PayLater</h2>
+                            <p class="card-sub">Limit terpakai, tanggal cetak, jatuh tempo, &amp; cicilan bulanan.</p>
+                        </div>
+                        <button class="btn btn-soft btn-sm" type="button" data-action="open-credit-cards">Kelola ›</button>
+                    </div>
+                    <div id="moneyCreditSummary"></div>
                 </section>
                 <section class="card" data-money-sec="budget">
                     <div class="card-head">

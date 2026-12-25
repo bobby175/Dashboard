@@ -19,7 +19,7 @@
  */
 
 const SHEET_NAME = 'Transaksi';
-const HEADERS = ['Tanggal', 'Tipe', 'Kategori', 'Merchant', 'Deskripsi', 'Jumlah', 'Sumber', 'ID', 'Akun', 'Jam'];
+const HEADERS = ['Tanggal', 'Tipe', 'Kategori', 'Merchant', 'Deskripsi', 'Jumlah', 'Sumber', 'ID', 'Akun', 'Jam', 'FotoID'];
 
 const BUDGET_SHEET = 'Budgets';
 const BUDGET_HEADERS = ['ID', 'Kategori', 'Bulan', 'Limit', 'Aktif', 'UpdatedAt'];
@@ -54,11 +54,19 @@ const DEPOSIT_HEADERS = ['ID', 'Bank', 'Judul', 'RekeningSumber', 'Pokok', 'Bung
 const BUSINESS_SHEET = 'TransaksiBisnis';
 const BUSINESS_HEADERS = ['ID', 'Tanggal', 'Jam', 'Jenis', 'Kategori', 'Deskripsi', 'Pihak', 'Jumlah', 'AkunKas', 'Sumber', 'UpdatedAt'];
 
+const CREDIT_CARD_SHEET = 'KartuKredit';
+const CREDIT_CARD_HEADERS = ['ID', 'Nama', 'Penerbit', 'Tipe', 'EmpatDigit', 'Limit', 'TglCetak', 'TglJatuhTempo', 'AkunTerkait', 'WarnaHex', 'Aktif', 'UpdatedAt'];
+
+const CREDIT_INSTALLMENT_SHEET = 'CicilanKredit';
+const CREDIT_INSTALLMENT_HEADERS = ['ID', 'CardID', 'Judul', 'TotalNominal', 'TenorBulan', 'SudahBayarBulan', 'CicilanBulanan', 'BungaBulanan', 'TglMulai', 'Catatan', 'Aktif', 'UpdatedAt'];
+
+const RECEIPT_DRIVE_FOLDER = 'Catalyst Struk';
+
 const STREAK_NO_SPEND_PROP = 'STREAK_NO_SPEND_DATES';
 const ACCOUNT_PREFS_PROP = 'ACCOUNT_LAYOUT_PREFS';
-const DEFAULT_MONEY_ORDER = ['debt', 'vault', 'crypto', 'budget', 'goal', 'recurring', 'envelope'];
+const DEFAULT_MONEY_ORDER = ['debt', 'credit', 'vault', 'crypto', 'budget', 'goal', 'recurring', 'envelope'];
 
-const CATALYST_API_VERSION = 13;
+const CATALYST_API_VERSION = 14;
 
 function doGet(e) {
   return jsonResponse({ ok: true, apiVersion: CATALYST_API_VERSION, message: 'Catalyst API is running' });
@@ -136,6 +144,8 @@ function doPost(e) {
         bankPockets: safeReadList(listPockets, 'bankPockets', warnings),
         bankDeposits: safeReadList(listDeposits, 'bankDeposits', warnings),
         businessTransactions: safeReadList(listBusinessTransactions, 'businessTransactions', warnings),
+        creditCards: safeReadList(listCreditCards, 'creditCards', warnings),
+        creditInstallments: safeReadList(listCreditInstallments, 'creditInstallments', warnings),
         noSpendCheckIns: safeReadList(listStreakNoSpendDates, 'noSpendCheckIns', warnings),
         accountPrefs: safeReadAccountPrefs(warnings),
         warnings: warnings
@@ -266,6 +276,33 @@ function doPost(e) {
     if (action === 'businessList') {
       return jsonResponse({ ok: true, apiVersion: CATALYST_API_VERSION, businessTransactions: listBusinessTransactions() });
     }
+    if (action === 'creditCardUpsert') {
+      return handleCreditCardUpsert(body);
+    }
+    if (action === 'creditCardDelete') {
+      return handleCreditCardDelete(body);
+    }
+    if (action === 'creditCardList') {
+      return jsonResponse({ ok: true, apiVersion: CATALYST_API_VERSION, creditCards: listCreditCards() });
+    }
+    if (action === 'creditInstallmentUpsert') {
+      return handleCreditInstallmentUpsert(body);
+    }
+    if (action === 'creditInstallmentDelete') {
+      return handleCreditInstallmentDelete(body);
+    }
+    if (action === 'creditInstallmentList') {
+      return jsonResponse({ ok: true, apiVersion: CATALYST_API_VERSION, creditInstallments: listCreditInstallments() });
+    }
+    if (action === 'uploadReceiptPhoto') {
+      return handleUploadReceiptPhoto(body);
+    }
+    if (action === 'getReceiptPhoto') {
+      return handleGetReceiptPhoto(body);
+    }
+    if (action === 'deleteReceiptPhoto') {
+      return handleDeleteReceiptPhoto(body);
+    }
     if (action === 'streakNoSpendToggle') {
       return handleStreakNoSpendToggle(body);
     }
@@ -305,7 +342,8 @@ function doPost(e) {
       jumlah: Number(tx.jumlah) || 0,
       sumber: tx.sumber || 'manual',
       akun: tx.akun || 'Tunai',
-      jam: tx.jam || nowHHmm()
+      jam: tx.jam || nowHHmm(),
+      receiptCloudId: String(tx.receiptCloudId || '').trim()
     };
     // Idempoten: kalau ID sudah ada, update baris (hindari duplikat saat re-sync)
     upsertTransaction(normalized);
@@ -359,6 +397,8 @@ function handleResetAllData(body) {
     crypto: clearSheetDataRows(ss, CRYPTO_SHEET),
     bankPockets: clearSheetDataRows(ss, POCKET_SHEET),
     bankDeposits: clearSheetDataRows(ss, DEPOSIT_SHEET),
+    creditCards: clearSheetDataRows(ss, CREDIT_CARD_SHEET),
+    creditInstallments: clearSheetDataRows(ss, CREDIT_INSTALLMENT_SHEET),
     envelopes: includeReception ? clearSheetDataRows(ss, ENVELOPE_SHEET) : 0,
     gifts: includeReception ? clearSheetDataRows(ss, GIFT_SHEET) : 0,
     businessTransactions: includeBusiness ? clearSheetDataRows(ss, BUSINESS_SHEET) : 0
@@ -410,7 +450,8 @@ function handleUpdate(body) {
     tx.sumber || 'manual',
     tx.id,
     tx.akun || 'Tunai',
-    tx.jam || ''
+    tx.jam || '',
+    String(tx.receiptCloudId || '').trim()
   ]);
 
   return jsonResponse({ ok: true, id: tx.id });
@@ -1562,7 +1603,8 @@ function transactionRowOf(tx) {
     tx.sumber || 'manual',
     tx.id,
     tx.akun || 'Tunai',
-    tx.jam || ''
+    tx.jam || '',
+    String(tx.receiptCloudId || '').trim()
   ];
 }
 
@@ -1580,6 +1622,8 @@ function handlePushAllData(body) {
     bankPockets: batchUpsertSheetRows(getOrCreatePocketSheet(), body.bankPockets || [], pocketRowOf, POCKET_HEADERS.length, 1),
     bankDeposits: batchUpsertSheetRows(getOrCreateDepositSheet(), body.bankDeposits || [], depositRowOf, DEPOSIT_HEADERS.length, 1),
     businessTransactions: batchUpsertSheetRows(getOrCreateBusinessSheet(), body.businessTransactions || [], businessTxRowOf, BUSINESS_HEADERS.length, 1),
+    creditCards: batchUpsertSheetRows(getOrCreateCreditCardSheet(), body.creditCards || [], creditCardRowOf, CREDIT_CARD_HEADERS.length, 1),
+    creditInstallments: batchUpsertSheetRows(getOrCreateCreditInstallmentSheet(), body.creditInstallments || [], creditInstallmentRowOf, CREDIT_INSTALLMENT_HEADERS.length, 1),
     noSpendCheckIns: Array.isArray(body.noSpendCheckIns) ? mergeStreakNoSpendDates(body.noSpendCheckIns).length : listStreakNoSpendDates().length
   };
   var savedAccountPrefs = body.accountPrefs ? saveAccountPrefs(body.accountPrefs, false) : readAccountPrefs();
@@ -1767,10 +1811,34 @@ function sanitizeCustomCategories(rawList) {
   return out;
 }
 
+function sanitizeCustomBlockRules(rawList) {
+  if (!Array.isArray(rawList) || rawList.length === 0) return [];
+  var seen = {};
+  var out = [];
+  for (var i = 0; i < rawList.length && out.length < 120; i++) {
+    var item = rawList[i];
+    if (!item || typeof item !== 'object') continue;
+    var pattern = String(item.pattern || '').trim().replace(/\s+/g, ' ').slice(0, 120);
+    if (pattern.length < 2) continue;
+    var appFilter = String(item.appFilter || '').trim().slice(0, 60);
+    var key = pattern.toLowerCase() + '||' + appFilter.toLowerCase();
+    if (seen[key]) continue;
+    seen[key] = true;
+    var id = String(item.id || '').trim().slice(0, 64) || ('blk_' + (i + 1) + '_' + Date.now());
+    out.push({
+      id: id,
+      pattern: pattern,
+      appFilter: appFilter,
+      createdAt: Number(item.createdAt) || 0
+    });
+  }
+  return out;
+}
+
 function readAccountPrefs() {
   var raw = String(PropertiesService.getScriptProperties().getProperty(ACCOUNT_PREFS_PROP) || '').trim();
   if (!raw) {
-    return { accountOrder: [], addedAccounts: [], customAccountGroups: {}, moneyOrder: [], hiddenMoneySections: [], customCategories: [], updatedAt: 0 };
+    return { accountOrder: [], addedAccounts: [], customAccountGroups: {}, moneyOrder: [], hiddenMoneySections: [], customCategories: [], customBlockRules: [], updatedAt: 0 };
   }
   try {
     var obj = JSON.parse(raw);
@@ -1781,10 +1849,11 @@ function readAccountPrefs() {
       moneyOrder: sanitizeMoneyOrder(obj.moneyOrder),
       hiddenMoneySections: sanitizeHiddenMoneySections(obj.hiddenMoneySections),
       customCategories: sanitizeCustomCategories(obj.customCategories),
+      customBlockRules: sanitizeCustomBlockRules(obj.customBlockRules),
       updatedAt: Number(obj.updatedAt) || 0
     };
   } catch (e) {
-    return { accountOrder: [], addedAccounts: [], customAccountGroups: {}, moneyOrder: [], hiddenMoneySections: [], customCategories: [], updatedAt: 0 };
+    return { accountOrder: [], addedAccounts: [], customAccountGroups: {}, moneyOrder: [], hiddenMoneySections: [], customCategories: [], customBlockRules: [], updatedAt: 0 };
   }
 }
 
@@ -1793,7 +1862,7 @@ function safeReadAccountPrefs(warnings) {
     return readAccountPrefs();
   } catch (err) {
     if (warnings) warnings.accountPrefs = String(err);
-    return { accountOrder: [], addedAccounts: [], customAccountGroups: {}, moneyOrder: [], hiddenMoneySections: [], customCategories: [], updatedAt: 0 };
+    return { accountOrder: [], addedAccounts: [], customAccountGroups: {}, moneyOrder: [], hiddenMoneySections: [], customCategories: [], customBlockRules: [], updatedAt: 0 };
   }
 }
 
@@ -1807,6 +1876,8 @@ function saveAccountPrefs(incoming, forceOverwrite) {
   var incHidden = hasHiddenField ? sanitizeHiddenMoneySections(incoming.hiddenMoneySections) : current.hiddenMoneySections;
   var hasCustomCatField = !!(incoming && Array.isArray(incoming.customCategories));
   var incCustomCats = hasCustomCatField ? sanitizeCustomCategories(incoming.customCategories) : current.customCategories;
+  var hasCustomBlockField = !!(incoming && Array.isArray(incoming.customBlockRules));
+  var incCustomBlocks = hasCustomBlockField ? sanitizeCustomBlockRules(incoming.customBlockRules) : current.customBlockRules;
   var incAt = Number(incoming && incoming.updatedAt) || Date.now();
 
   if (!forceOverwrite && current.updatedAt > 0 && incAt < current.updatedAt) {
@@ -1820,6 +1891,7 @@ function saveAccountPrefs(incoming, forceOverwrite) {
     moneyOrder: incMoneyOrder.length > 0 ? incMoneyOrder : current.moneyOrder,
     hiddenMoneySections: incHidden,
     customCategories: incCustomCats,
+    customBlockRules: incCustomBlocks,
     updatedAt: Math.max(incAt, current.updatedAt)
   };
   PropertiesService.getScriptProperties().setProperty(ACCOUNT_PREFS_PROP, JSON.stringify(next));
@@ -1834,6 +1906,7 @@ function handleAccountPrefsSync(body) {
     moneyOrder: body.moneyOrder,
     hiddenMoneySections: body.hiddenMoneySections,
     customCategories: body.customCategories,
+    customBlockRules: body.customBlockRules,
     updatedAt: body.updatedAt
   };
   var saved = saveAccountPrefs(prefs, !!body.force);
@@ -1852,7 +1925,8 @@ function appendTransaction(tx) {
     tx.sumber,
     tx.id,
     tx.akun,
-    tx.jam || ''
+    tx.jam || '',
+    String(tx.receiptCloudId || '').trim()
   ]);
 }
 
@@ -1880,7 +1954,7 @@ function upsertTransaction(tx) {
   const safeTanggal = sanitizeIsoDateServer(tx.tanggal);
   const row = [
     safeTanggal, tx.tipe, tx.kategori, tx.merchant, tx.deskripsi,
-    tx.jumlah, tx.sumber, tx.id, tx.akun, tx.jam || ''
+    tx.jumlah, tx.sumber, tx.id, tx.akun, tx.jam || '', String(tx.receiptCloudId || '').trim()
   ];
   if (lastRow >= 2) {
     const ids = sheet.getRange(2, 8, lastRow - 1, 1).getValues();
@@ -1917,7 +1991,8 @@ function listTransactions() {
       sumber: String(cellByHeader(row, idx, 'Sumber', 6) || ''),
       id: String(cellByHeader(row, idx, 'ID', 7) || '').trim(),
       akun: String(cellByHeader(row, idx, 'Akun', 8) || 'Tunai').trim() || 'Tunai',
-      jam: formatTime(cellByHeader(row, idx, 'Jam', 9))
+      jam: formatTime(cellByHeader(row, idx, 'Jam', 9)),
+      receiptCloudId: String(cellByHeader(row, idx, 'FotoID', 10) || '').trim()
     };
   }).filter(function (t) { return t.id; });
 }
@@ -2632,6 +2707,24 @@ function handleIngestNotification(body) {
   var text = String(body.text || body.body || body.message || '').trim();
   var explicitAkun = String(body.akun || body.account || '').trim();
 
+  // Cek aturan blokir mandiri pengguna (disinkronkan lewat accountPrefs.customBlockRules)
+  try {
+    var prefs = readAccountPrefs();
+    var rules = (prefs && Array.isArray(prefs.customBlockRules)) ? prefs.customBlockRules : [];
+    var combinedLow = (title + ' ' + text).toLowerCase();
+    var appLow = (appName + ' ' + pkg + ' ' + explicitAkun).toLowerCase();
+    for (var ri = 0; ri < rules.length; ri++) {
+      var rule = rules[ri];
+      var pat = String(rule.pattern || '').trim().toLowerCase();
+      if (!pat) continue;
+      var af = String(rule.appFilter || '').trim().toLowerCase();
+      if (af && appLow.indexOf(af) === -1) continue;
+      if (combinedLow.indexOf(pat) !== -1) {
+        return jsonResponse({ ok: true, ignored: true, reason: 'custom-block:' + rule.pattern });
+      }
+    }
+  } catch (_) {}
+
   var parsed = parseIndonesianNotificationServer(appName, pkg, title, text, explicitAkun);
   if (parsed.ignored) {
     return jsonResponse({ ok: true, ignored: true, reason: parsed.reason });
@@ -2707,4 +2800,218 @@ function handleIngestNotification(body) {
     id: id,
     transaction: normalized
   });
+}
+
+
+// =========================================================================
+//  KARTU KREDIT & PAYLATER (LIMIT, SIKLUS TAGIHAN & CICILAN) — API v14
+// =========================================================================
+
+function getOrCreateCreditCardSheet() {
+  return ensureReceptionSheet(CREDIT_CARD_SHEET, CREDIT_CARD_HEADERS, ['E:E']);
+}
+
+function creditCardRowOf(c) {
+  return [
+    String(c.id || '').trim(),
+    String(c.name || '').trim().slice(0, 60),
+    String(c.issuer || '').trim().slice(0, 40),
+    String(c.cardType || 'CREDIT_CARD').trim().toUpperCase(),
+    String(c.lastFour || '').replace(/\D/g, '').slice(-4),
+    Math.max(0, Number(c.creditLimit) || 0),
+    parseBoundedInt(c.billingDay, 1, 28, 15),
+    parseBoundedInt(c.dueDay, 1, 28, 5),
+    String(c.linkedAccount || c.name || 'Kartu Kredit').trim().slice(0, 60),
+    String(c.accentHex || '#1E3A8A').trim().slice(0, 10),
+    c.active !== false ? 'Ya' : 'Tidak',
+    new Date().toISOString()
+  ];
+}
+
+function handleCreditCardUpsert(body) {
+  var c = body.creditCard;
+  if (!c || !c.id) return jsonResponse({ ok: false, error: 'Missing creditCard.id' });
+  var sheet = getOrCreateCreditCardSheet();
+  upsertReceptionRowById(sheet, c.id, creditCardRowOf(c), CREDIT_CARD_HEADERS.length);
+  return jsonResponse({ ok: true, apiVersion: CATALYST_API_VERSION, id: c.id });
+}
+
+function handleCreditCardDelete(body) {
+  var id = String(body.id || '').trim();
+  if (!id) return jsonResponse({ ok: false, error: 'Missing id' });
+  deleteReceptionRowById(getOrCreateCreditCardSheet(), id);
+  return jsonResponse({ ok: true, apiVersion: CATALYST_API_VERSION, id: id });
+}
+
+function listCreditCards() {
+  var sheet = getOrCreateCreditCardSheet();
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return [];
+  var colCount = Math.max(sheet.getLastColumn(), CREDIT_CARD_HEADERS.length);
+  var all = sheet.getRange(1, 1, lastRow, colCount).getValues();
+  var idx = buildHeaderIndexMap(all[0], CREDIT_CARD_HEADERS);
+  return all.slice(1).map(function (row) {
+    var activeRaw = String(cellByHeader(row, idx, 'Aktif', 10) || 'Ya').trim().toLowerCase();
+    return {
+      id: String(cellByHeader(row, idx, 'ID', 0) || '').trim(),
+      name: String(cellByHeader(row, idx, 'Nama', 1) || '').trim(),
+      issuer: String(cellByHeader(row, idx, 'Penerbit', 2) || '').trim(),
+      cardType: String(cellByHeader(row, idx, 'Tipe', 3) || 'CREDIT_CARD').trim().toUpperCase(),
+      lastFour: String(cellByHeader(row, idx, 'EmpatDigit', 4) || '').replace(/\D/g, '').slice(-4),
+      creditLimit: parseSheetNumber(cellByHeader(row, idx, 'Limit', 5)),
+      billingDay: parseBoundedInt(cellByHeader(row, idx, 'TglCetak', 6), 1, 28, 15),
+      dueDay: parseBoundedInt(cellByHeader(row, idx, 'TglJatuhTempo', 7), 1, 28, 5),
+      linkedAccount: String(cellByHeader(row, idx, 'AkunTerkait', 8) || '').trim(),
+      accentHex: String(cellByHeader(row, idx, 'WarnaHex', 9) || '#1E3A8A').trim(),
+      active: activeRaw !== 'tidak' && activeRaw !== 'false' && activeRaw !== '0'
+    };
+  }).filter(function (c) { return c.id && c.name; });
+}
+
+function getOrCreateCreditInstallmentSheet() {
+  return ensureReceptionSheet(CREDIT_INSTALLMENT_SHEET, CREDIT_INSTALLMENT_HEADERS, ['I:I']);
+}
+
+function creditInstallmentRowOf(it) {
+  var tenor = parseBoundedInt(it.tenorMonths, 1, 120, 3);
+  var paid = parseBoundedInt(it.paidMonths, 0, tenor, 0);
+  var total = Math.max(0, Number(it.totalAmount) || 0);
+  var monthly = Number(it.monthlyAmount) > 0 ? Number(it.monthlyAmount) : Math.round(total / tenor);
+  return [
+    String(it.id || '').trim(),
+    String(it.cardId || '').trim(),
+    String(it.title || '').trim().slice(0, 80),
+    total,
+    tenor,
+    paid,
+    monthly,
+    Math.max(0, Number(it.interestRateMonthly) || 0),
+    sanitizeIsoDateServer(it.startDate),
+    String(it.catatan || '').trim().slice(0, 160),
+    it.active !== false ? 'Ya' : 'Tidak',
+    new Date().toISOString()
+  ];
+}
+
+function handleCreditInstallmentUpsert(body) {
+  var it = body.creditInstallment;
+  if (!it || !it.id) return jsonResponse({ ok: false, error: 'Missing creditInstallment.id' });
+  var sheet = getOrCreateCreditInstallmentSheet();
+  upsertReceptionRowById(sheet, it.id, creditInstallmentRowOf(it), CREDIT_INSTALLMENT_HEADERS.length);
+  return jsonResponse({ ok: true, apiVersion: CATALYST_API_VERSION, id: it.id });
+}
+
+function handleCreditInstallmentDelete(body) {
+  var id = String(body.id || '').trim();
+  if (!id) return jsonResponse({ ok: false, error: 'Missing id' });
+  deleteReceptionRowById(getOrCreateCreditInstallmentSheet(), id);
+  return jsonResponse({ ok: true, apiVersion: CATALYST_API_VERSION, id: id });
+}
+
+function listCreditInstallments() {
+  var sheet = getOrCreateCreditInstallmentSheet();
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return [];
+  var colCount = Math.max(sheet.getLastColumn(), CREDIT_INSTALLMENT_HEADERS.length);
+  var all = sheet.getRange(1, 1, lastRow, colCount).getValues();
+  var idx = buildHeaderIndexMap(all[0], CREDIT_INSTALLMENT_HEADERS);
+  return all.slice(1).map(function (row) {
+    var activeRaw = String(cellByHeader(row, idx, 'Aktif', 10) || 'Ya').trim().toLowerCase();
+    var tenor = parseBoundedInt(cellByHeader(row, idx, 'TenorBulan', 4), 1, 120, 3);
+    var paid = parseBoundedInt(cellByHeader(row, idx, 'SudahBayarBulan', 5), 0, tenor, 0);
+    return {
+      id: String(cellByHeader(row, idx, 'ID', 0) || '').trim(),
+      cardId: String(cellByHeader(row, idx, 'CardID', 1) || '').trim(),
+      title: String(cellByHeader(row, idx, 'Judul', 2) || '').trim(),
+      totalAmount: parseSheetNumber(cellByHeader(row, idx, 'TotalNominal', 3)),
+      tenorMonths: tenor,
+      paidMonths: paid,
+      monthlyAmount: parseSheetNumber(cellByHeader(row, idx, 'CicilanBulanan', 6)),
+      interestRateMonthly: parseSheetNumber(cellByHeader(row, idx, 'BungaBulanan', 7)),
+      startDate: asIsoDate(cellByHeader(row, idx, 'TglMulai', 8)),
+      catatan: String(cellByHeader(row, idx, 'Catatan', 9) || '').trim(),
+      active: activeRaw !== 'tidak' && activeRaw !== 'false' && activeRaw !== '0'
+    };
+  }).filter(function (it) { return it.id && it.cardId && it.title; });
+}
+
+// =========================================================================
+//  LAMPIRAN FOTO STRUK DI GOOGLE DRIVE PRIBADI ("Catalyst Struk/") — API v14
+// =========================================================================
+
+function getOrCreateReceiptDriveFolder() {
+  var it = DriveApp.getFoldersByName(RECEIPT_DRIVE_FOLDER);
+  if (it.hasNext()) return it.next();
+  return DriveApp.createFolder(RECEIPT_DRIVE_FOLDER);
+}
+
+function handleUploadReceiptPhoto(body) {
+  try {
+    var base64 = String(body.base64 || '').trim();
+    if (!base64) return jsonResponse({ ok: false, error: 'Data foto base64 kosong.' });
+    // Batasi ukuran maks ~3 MB base64 agar Apps Script selalu cepat & stabil
+    if (base64.length > 4200000) {
+      return jsonResponse({ ok: false, error: 'Ukuran foto terlalu besar (maks 3 MB).' });
+    }
+    var mimeType = String(body.mimeType || 'image/jpeg').trim();
+    if (mimeType !== 'image/jpeg' && mimeType !== 'image/png' && mimeType !== 'image/webp') {
+      mimeType = 'image/jpeg';
+    }
+    var txId = String(body.txId || Utilities.getUuid()).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+    var fileName = String(body.fileName || ('struk_' + txId + '.jpg')).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
+    var bytes = Utilities.base64Decode(base64);
+    var blob = Utilities.newBlob(bytes, mimeType, fileName);
+    var folder = getOrCreateReceiptDriveFolder();
+    var file = folder.createFile(blob);
+    return jsonResponse({
+      ok: true,
+      apiVersion: CATALYST_API_VERSION,
+      fileId: file.getId(),
+      fileName: file.getName(),
+      sizeBytes: bytes.length
+    });
+  } catch (err) {
+    var msg = String(err || '');
+    if (/permission|auth|DriveApp/i.test(msg)) {
+      return jsonResponse({
+        ok: false,
+        apiVersion: CATALYST_API_VERSION,
+        error: 'Izin Google Drive belum diaktifkan di Apps Script. Buka script.google.com → jalankan Authorize ulang untuk izin Drive lalu Deploy New Version.'
+      });
+    }
+    return jsonResponse({ ok: false, apiVersion: CATALYST_API_VERSION, error: msg });
+  }
+}
+
+function handleGetReceiptPhoto(body) {
+  try {
+    var fileId = String(body.fileId || '').trim();
+    if (!fileId) return jsonResponse({ ok: false, error: 'Missing fileId' });
+    var file = DriveApp.getFileById(fileId);
+    var blob = file.getBlob();
+    var bytes = blob.getBytes();
+    if (bytes.length > 4200000) {
+      return jsonResponse({ ok: false, error: 'File terlalu besar untuk dimuat.' });
+    }
+    return jsonResponse({
+      ok: true,
+      apiVersion: CATALYST_API_VERSION,
+      fileId: fileId,
+      mimeType: blob.getContentType() || 'image/jpeg',
+      base64: Utilities.base64Encode(bytes)
+    });
+  } catch (err) {
+    return jsonResponse({ ok: false, apiVersion: CATALYST_API_VERSION, error: String(err || 'Foto tidak ditemukan di Google Drive.') });
+  }
+}
+
+function handleDeleteReceiptPhoto(body) {
+  try {
+    var fileId = String(body.fileId || '').trim();
+    if (!fileId) return jsonResponse({ ok: false, error: 'Missing fileId' });
+    DriveApp.getFileById(fileId).setTrashed(true);
+    return jsonResponse({ ok: true, apiVersion: CATALYST_API_VERSION, fileId: fileId });
+  } catch (err) {
+    return jsonResponse({ ok: false, apiVersion: CATALYST_API_VERSION, error: String(err) });
+  }
 }
