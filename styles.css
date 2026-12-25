@@ -2346,3 +2346,29 @@ body[data-business="1"] .bottom-nav {
   height: 46px;
   font-size: 18px;
 }
+.weblock-timeout-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 4px;
+}
+.weblock-timeout-pill {
+  padding: 9px 6px;
+  border-radius: 12px;
+  border: 1.5px solid var(--line);
+  background: var(--surface-2, rgba(127, 127, 160, 0.08));
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+.weblock-timeout-pill:hover {
+  border-color: var(--primary);
+}
+.weblock-timeout-pill.active {
+  border-color: var(--primary);
+  background: rgba(201, 54, 122, 0.12);
+  color: var(--primary);
+}

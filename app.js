@@ -30,6 +30,7 @@ const LS_HIDE = "ck_dashboard_hide";
 const LS_ACCOUNT_ORDER = "ck_dashboard_account_order";
 const LS_WEB_LOCK_CFG = "ck_dashboard_web_lock_v1";
 const SS_WEB_LOCK_UNLOCKED = "ck_dashboard_web_unlocked_v1";
+const SS_WEB_LOCK_LAST_ACT = "ck_dashboard_web_last_act_v1";
 const LS_MONEY_ORDER = "ck_dashboard_money_order_v1";
 const LS_MONEY_HIDDEN = "ck_dashboard_money_hidden_v1";
 const LS_CUSTOM_CATEGORIES = "ck_dashboard_custom_categories_v1";
@@ -11734,6 +11735,7 @@ function init() {
     updateOnline();
     updateInstallBanner();
     syncWebLockQuickButtons();
+    initWebLockAutoTimer();
     if (isLocalMode() && !(state.envCfg && state.envCfg.url)) {
       handleShortcut();
     } else {
@@ -11757,7 +11759,8 @@ function init() {
     }, 120000);
   };
 
-  if (isWebLockEffectivelyEnabled() && !isWebSessionUnlocked()) {
+  if (isWebLockEffectivelyEnabled() && (!isWebSessionUnlocked() || isWebSessionExpiredByTimeout())) {
+    clearWebSessionUnlocked();
     showWebLockScreen({ onUnlocked: finishBoot });
   } else {
     finishBoot();
@@ -12356,6 +12359,23 @@ function openBlockRulesSheet() {
 
 const WEB_LOCK_MAX_FAILS = 5;
 const WEB_LOCK_COOLDOWN_MS = 30000;
+const WEB_LOCK_TIMEOUT_OPTIONS = [
+  { sec: 60, short: "1 mnt", label: "1 menit" },
+  { sec: 180, short: "3 mnt", label: "3 menit" },
+  { sec: 300, short: "5 mnt", label: "5 menit" },
+  { sec: 900, short: "15 mnt", label: "15 menit" },
+  { sec: 1800, short: "30 mnt", label: "30 menit" },
+  { sec: 0, short: "Tutup web", label: "Saat tutup saja" },
+];
+
+function webLockTimeoutLabel(sec, shortForm = false) {
+  const n = Number(sec) || 0;
+  const hit = WEB_LOCK_TIMEOUT_OPTIONS.find((o) => o.sec === n);
+  if (hit) return shortForm ? hit.short : hit.label;
+  if (n <= 0) return shortForm ? "Tutup web" : "Saat tutup saja";
+  const m = Math.max(1, Math.round(n / 60));
+  return shortForm ? `${m} mnt` : `${m} menit`;
+}
 
 function generateLockSalt() {
   const bytes = new Uint8Array(16);
@@ -12443,16 +12463,20 @@ async function hashWebLockPin(pin, salt) {
 }
 
 function loadWebLockConfig() {
-  const def = { enabled: false, mode: "pin", pinHash: "", pinSalt: "", failCount: 0, lockUntil: 0 };
+  const def = { enabled: false, mode: "pin", pinHash: "", pinSalt: "", timeoutSec: 60, failCount: 0, lockUntil: 0 };
   try {
     const raw = JSON.parse(localStorage.getItem(LS_WEB_LOCK_CFG) || "null");
     if (!raw || typeof raw !== "object") return def;
     const mode = ["pin", "secret", "both"].includes(raw.mode) ? raw.mode : "pin";
+    const timeoutSec = raw.timeoutSec !== undefined && Number.isFinite(Number(raw.timeoutSec))
+      ? Math.max(0, Math.round(Number(raw.timeoutSec)))
+      : 60;
     return {
       enabled: !!raw.enabled,
       mode,
       pinHash: String(raw.pinHash || ""),
       pinSalt: String(raw.pinSalt || ""),
+      timeoutSec,
       failCount: Number(raw.failCount) || 0,
       lockUntil: Number(raw.lockUntil) || 0,
     };
@@ -12480,9 +12504,31 @@ function isWebLockEffectivelyEnabled() {
 function webLockStatusBadge() {
   const cfg = loadWebLockConfig();
   if (!isWebLockEffectivelyEnabled()) return "Nonaktif";
-  if (cfg.mode === "secret") return "Secret";
-  if (cfg.mode === "both") return "PIN + Secret";
-  return "PIN 6 Digit";
+  const modeLbl = cfg.mode === "secret" ? "Secret" : (cfg.mode === "both" ? "PIN + Secret" : "PIN 6 Digit");
+  return `${modeLbl} · ${webLockTimeoutLabel(cfg.timeoutSec, true)}`;
+}
+
+let lastWebLockActivityMem = 0;
+
+function touchWebLockActivity(force = false) {
+  const now = Date.now();
+  if (!force && now - lastWebLockActivityMem < 2000) return;
+  lastWebLockActivityMem = now;
+  try { sessionStorage.setItem(SS_WEB_LOCK_LAST_ACT, String(now)); } catch (e) {}
+}
+
+function getLastWebLockActivityAt() {
+  let stored = 0;
+  try { stored = Number(sessionStorage.getItem(SS_WEB_LOCK_LAST_ACT) || 0); } catch (e) {}
+  return Math.max(lastWebLockActivityMem, stored);
+}
+
+function isWebSessionExpiredByTimeout() {
+  const cfg = loadWebLockConfig();
+  if (!isWebLockEffectivelyEnabled() || !cfg.timeoutSec || cfg.timeoutSec <= 0) return false;
+  const last = getLastWebLockActivityAt();
+  if (!last) return false;
+  return (Date.now() - last) >= cfg.timeoutSec * 1000;
 }
 
 function isWebSessionUnlocked() {
@@ -12490,9 +12536,14 @@ function isWebSessionUnlocked() {
 }
 function markWebSessionUnlocked() {
   try { sessionStorage.setItem(SS_WEB_LOCK_UNLOCKED, "1"); } catch (e) {}
+  touchWebLockActivity(true);
 }
 function clearWebSessionUnlocked() {
-  try { sessionStorage.removeItem(SS_WEB_LOCK_UNLOCKED); } catch (e) {}
+  try {
+    sessionStorage.removeItem(SS_WEB_LOCK_UNLOCKED);
+    sessionStorage.removeItem(SS_WEB_LOCK_LAST_ACT);
+  } catch (e) {}
+  lastWebLockActivityMem = 0;
 }
 function clearWebLockAll() {
   localStorage.removeItem(LS_WEB_LOCK_CFG);
@@ -12500,6 +12551,39 @@ function clearWebLockAll() {
   const overlay = document.getElementById("webLockScreen");
   if (overlay) { overlay.classList.add("hidden"); overlay.innerHTML = ""; }
   syncWebLockQuickButtons();
+}
+
+let webLockAutoTimerBound = false;
+
+function checkWebLockTimeout() {
+  if (!isWebLockEffectivelyEnabled() || isWebLockActive()) return;
+  const setupEl = document.getElementById("setup");
+  if (setupEl && !setupEl.classList.contains("hidden")) return;
+  if (isWebSessionExpiredByTimeout()) {
+    lockWebNow();
+  }
+}
+
+function initWebLockAutoTimer() {
+  if (webLockAutoTimerBound) return;
+  webLockAutoTimerBound = true;
+  touchWebLockActivity(true);
+  const onActivity = () => {
+    if (!isWebLockActive() && isWebSessionUnlocked()) {
+      touchWebLockActivity(false);
+    }
+  };
+  ["pointerdown", "keydown", "touchstart", "scroll", "click"].forEach((ev) => {
+    document.addEventListener(ev, onActivity, { passive: true, capture: true });
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) {
+      checkWebLockTimeout();
+    }
+  });
+  window.addEventListener("focus", checkWebLockTimeout);
+  window.addEventListener("pageshow", checkWebLockTimeout);
+  setInterval(checkWebLockTimeout, 5000);
 }
 function isWebLockActive() {
   const el = document.getElementById("webLockScreen");
@@ -12727,7 +12811,11 @@ function showWebLockScreen({ onUnlocked }) {
           ${!canSecret ? `
             <button type="button" class="link-btn-plain" id="webLockResetLocalBtn" style="color:var(--expense)">Lupa PIN? Keluar &amp; Reset Browser</button>
           ` : ""}
-          <span class="weblock-foot-note">Otomatis terkunci setiap kali web ditutup &amp; dibuka ulang</span>
+          <span class="weblock-foot-note">
+            ${cfg.timeoutSec > 0
+              ? `Otomatis terkunci setelah ${esc(webLockTimeoutLabel(cfg.timeoutSec))} tidak aktif atau saat web ditutup`
+              : "Otomatis terkunci setiap kali web ditutup &amp; dibuka ulang"}
+          </span>
         </div>
       </div>
     `;
@@ -12807,6 +12895,7 @@ function openWebLockSettingsSheet() {
   let view = isWebLockEffectivelyEnabled() ? "verify" : "main"; // "verify" | "main" | "set-pin"
   let selectedMode = cfg.mode || "pin";
   if (!hasSecret && selectedMode !== "pin") selectedMode = "pin";
+  let selectedTimeout = cfg.timeoutSec !== undefined ? cfg.timeoutSec : 60;
 
   // State input PIN 2 tahap ("create" -> "confirm") atau "verify"
   let pinStep = "create"; // "create" | "confirm"
@@ -12940,6 +13029,7 @@ function openWebLockSettingsSheet() {
                 ...cfg,
                 enabled: true,
                 mode: selectedMode === "secret" ? "pin" : selectedMode,
+                timeoutSec: selectedTimeout,
                 pinSalt: salt,
                 pinHash: hash,
                 failCount: 0,
@@ -12947,6 +13037,7 @@ function openWebLockSettingsSheet() {
               };
               saveWebLockConfig(cfg);
               markWebSessionUnlocked();
+              initWebLockAutoTimer();
               firstPin = "";
               pinBuf = "";
               pinStep = "create";
@@ -12993,6 +13084,22 @@ function openWebLockSettingsSheet() {
           </small>
         </label>
 
+        <label class="field">
+          <span class="field-label">Kunci Otomatis Setelah Tidak Aktif</span>
+          <div class="weblock-timeout-grid">
+            ${WEB_LOCK_TIMEOUT_OPTIONS.map((opt) => `
+              <button type="button" class="weblock-timeout-pill ${selectedTimeout === opt.sec ? "active" : ""}" data-wl-timeout="${opt.sec}">
+                ${esc(opt.label)}
+              </button>
+            `).join("")}
+          </div>
+          <small style="color:var(--muted);margin-top:4px;display:block">
+            ${selectedTimeout > 0
+              ? `Terkunci otomatis bila tidak ada aktivitas / tab ditinggal selama <b>${esc(webLockTimeoutLabel(selectedTimeout))}</b>, serta saat web ditutup.`
+              : "Hanya terkunci saat tab/browser ditutup dan dibuka ulang (tanpa batas waktu diam)."}
+          </small>
+        </label>
+
         ${selectedMode !== "secret" ? `
           <div class="set-row" style="padding:10px 12px;border:1px solid var(--line);border-radius:14px;margin-bottom:10px">
             <div class="set-text">
@@ -13019,6 +13126,10 @@ function openWebLockSettingsSheet() {
       selectedMode = b.dataset.wlPick;
       draw(body);
     }));
+    body.querySelectorAll("[data-wl-timeout]").forEach((b) => b.addEventListener("click", () => {
+      selectedTimeout = Number(b.dataset.wlTimeout) || 0;
+      draw(body);
+    }));
     const setPinBtn = body.querySelector("#wlSetPinBtn");
     if (setPinBtn) {
       setPinBtn.addEventListener("click", () => {
@@ -13039,9 +13150,10 @@ function openWebLockSettingsSheet() {
         if (selectedMode === "secret" && !hasSecret) {
           return toast("Mode Secret hanya tersedia jika terhubung ke Google Sheet.", "error");
         }
-        cfg = { ...cfg, enabled: true, mode: selectedMode, failCount: 0, lockUntil: 0 };
+        cfg = { ...cfg, enabled: true, mode: selectedMode, timeoutSec: selectedTimeout, failCount: 0, lockUntil: 0 };
         saveWebLockConfig(cfg);
         markWebSessionUnlocked();
+        initWebLockAutoTimer();
         renderSettings();
         closeSheet();
         toast(`🔐 Kunci Web aktif (${webLockStatusBadge()}) ✓`);
