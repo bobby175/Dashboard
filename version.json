@@ -1,7 +1,7 @@
 {
-  "versionCode": 27,
-  "versionName": "3.9.1",
-  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.9.1-release.apk",
-  "releaseNotes": "Fix bug custom logo kategori agar tidak generate ulang AI saat tombol Simpan ditekan — logo yang tersimpan sekarang 100% sesuai hasil preview pertama (Android & Web).",
+  "versionCode": 28,
+  "versionName": "3.9.2",
+  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.9.2-release.apk",
+  "releaseNotes": "Update v3.9.2: (1) Kamera Scan Struk otomatis memotong (auto-crop) hasil foto persis sesuai area di dalam bingkai viewfinder, dan (2) Floating AI Chat Bubble di Beranda yang dapat digeser & menempel otomatis di pinggir kiri/kanan dengan popup Floating Chat AI Finance Coach.",
   "publishedAt": "2026-12-25"
 }

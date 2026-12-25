@@ -11,8 +11,8 @@
  */
 "use strict";
 
-const APP_VERSION = "3.9.1";
-const APK_FILENAME = "Catalyst-v3.9.1-release.apk";
+const APP_VERSION = "3.9.2";
+const APK_FILENAME = "Catalyst-v3.9.2-release.apk";
 const APK_SIZE_LABEL = "~37,5 MB";
 function apkDownloadUrl() {
   return (typeof window !== "undefined" && window.CATALYST_APK_URL && String(window.CATALYST_APK_URL).trim())
@@ -31,6 +31,7 @@ const LS_ACCOUNT_ORDER = "ck_dashboard_account_order";
 const LS_WEB_LOCK_CFG = "ck_dashboard_web_lock_v1";
 const SS_WEB_LOCK_UNLOCKED = "ck_dashboard_web_unlocked_v1";
 const SS_WEB_LOCK_LAST_ACT = "ck_dashboard_web_last_act_v1";
+const LS_FLOATING_AI_POS = "ck_dashboard_floating_ai_pos_v1";
 const LS_MONEY_ORDER = "ck_dashboard_money_order_v1";
 const LS_MONEY_HIDDEN = "ck_dashboard_money_hidden_v1";
 const LS_CUSTOM_CATEGORIES = "ck_dashboard_custom_categories_v1";
@@ -8564,7 +8565,8 @@ function openScanReceiptModal() {
       <div id="scanPaneCamera" class="hidden">
         <div class="scan-cam-box">
           <video id="scanVideo" class="scan-video" autoplay playsinline muted></video>
-          <div class="scan-frame-guide" aria-hidden="true"></div>
+          <div class="scan-frame-guide" id="scanFrameGuide" aria-hidden="true"></div>
+          <div class="scan-frame-hint" aria-hidden="true">Hanya area di dalam bingkai yang difoto</div>
         </div>
         <div class="scan-ctrls">
           <button type="button" class="btn btn-primary" id="scanSnapBtn">📸 Ambil Foto &amp; Scan</button>
@@ -8729,10 +8731,38 @@ function openScanReceiptModal() {
 
     body.querySelector("#scanSnapBtn").addEventListener("click", () => {
       if (!videoEl || !videoEl.videoWidth) return (errEl.textContent = "Kamera belum siap.");
+      const vw = videoEl.videoWidth;
+      const vh = videoEl.videoHeight;
+      const vidRect = videoEl.getBoundingClientRect();
+      const guideEl = body.querySelector("#scanFrameGuide");
+      const guideRect = guideEl ? guideEl.getBoundingClientRect() : null;
+
+      let sx = 0, sy = 0, sw = vw, sh = vh;
+      if (guideRect && vidRect.width > 0 && vidRect.height > 0) {
+        // Pemetaan balik persis dari object-fit: cover pada <video> ke koordinat asli frame video
+        const scale = Math.max(vidRect.width / vw, vidRect.height / vh);
+        const dispW = vw * scale;
+        const dispH = vh * scale;
+        const offX = (dispW - vidRect.width) / 2;
+        const offY = (dispH - vidRect.height) / 2;
+
+        const relLeft = Math.max(0, guideRect.left - vidRect.left);
+        const relTop = Math.max(0, guideRect.top - vidRect.top);
+        const relRight = Math.min(vidRect.width, guideRect.right - vidRect.left);
+        const relBottom = Math.min(vidRect.height, guideRect.bottom - vidRect.top);
+
+        sx = Math.max(0, Math.min(vw - 1, Math.round((relLeft + offX) / scale)));
+        sy = Math.max(0, Math.min(vh - 1, Math.round((relTop + offY) / scale)));
+        const ex = Math.max(sx + 1, Math.min(vw, Math.round((relRight + offX) / scale)));
+        const ey = Math.max(sy + 1, Math.min(vh, Math.round((relBottom + offY) / scale)));
+        sw = Math.max(1, ex - sx);
+        sh = Math.max(1, ey - sy);
+      }
+
       const c = document.createElement("canvas");
-      c.width = videoEl.videoWidth;
-      c.height = videoEl.videoHeight;
-      c.getContext("2d").drawImage(videoEl, 0, 0, c.width, c.height);
+      c.width = sw;
+      c.height = sh;
+      c.getContext("2d").drawImage(videoEl, sx, sy, sw, sh, 0, 0, sw, sh);
       c.toBlob((blob) => {
         if (blob) {
           stopCamera();
@@ -10913,6 +10943,7 @@ function showPage(page) {
     if (b.dataset.tab === page) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
   });
   document.getElementById("downloadMenu").classList.add("hidden");
+  syncFloatingAiBubbleVisibility();
   window.scrollTo(0, 0);
   renderPage(page);
 }
@@ -11736,6 +11767,7 @@ function init() {
     updateInstallBanner();
     syncWebLockQuickButtons();
     initWebLockAutoTimer();
+    initFloatingAiWidget();
     if (isLocalMode() && !(state.envCfg && state.envCfg.url)) {
       handleShortcut();
     } else {
@@ -12551,6 +12583,8 @@ function clearWebLockAll() {
   const overlay = document.getElementById("webLockScreen");
   if (overlay) { overlay.classList.add("hidden"); overlay.innerHTML = ""; }
   syncWebLockQuickButtons();
+  closeFloatingAiPopup();
+  syncFloatingAiBubbleVisibility();
 }
 
 let webLockAutoTimerBound = false;
@@ -13200,4 +13234,245 @@ function openWebLockSettingsSheet() {
     setSheetCleanup(() => document.removeEventListener("keydown", onSheetKey));
     draw(body);
   });
+}
+
+// =========================================================================
+//  FLOATING AI CHAT BUBBLE (EDGE-SNAP KIRI/KANAN) + FLOATING CHAT DI HOME
+// =========================================================================
+
+let floatingAiInited = false;
+let floatingAiOpen = false;
+let floatingAiSending = false;
+let floatingAiMessages = [];
+let floatingAiDock = { onRight: true, yFrac: 0.76 };
+
+function loadFloatingAiDock() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LS_FLOATING_AI_POS) || "null");
+    if (raw && typeof raw === "object") {
+      floatingAiDock = {
+        onRight: raw.onRight !== false,
+        yFrac: Math.min(1, Math.max(0, Number(raw.yFrac) || 0.76)),
+      };
+    }
+  } catch (e) {}
+  return floatingAiDock;
+}
+
+function saveFloatingAiDock(dock) {
+  floatingAiDock = dock;
+  try { localStorage.setItem(LS_FLOATING_AI_POS, JSON.stringify(dock)); } catch (e) {}
+}
+
+function floatingAiBounds() {
+  const bubbleSize = 52;
+  const edgeMargin = 12;
+  const isDesk = window.innerWidth >= 1024;
+  const minX = isDesk ? 252 : edgeMargin;
+  const maxX = Math.max(minX, window.innerWidth - bubbleSize - edgeMargin);
+  const minY = isDesk ? 24 : 78;
+  const maxY = Math.max(minY, window.innerHeight - bubbleSize - (isDesk ? 28 : 102));
+  return { bubbleSize, minX, maxX, minY, maxY };
+}
+
+function applyFloatingAiBubblePos(x, y) {
+  const b = document.getElementById("floatingAiBubble");
+  if (!b) return;
+  b.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
+}
+
+function positionFloatingAiBubbleFromDock() {
+  const { minX, maxX, minY, maxY } = floatingAiBounds();
+  const x = floatingAiDock.onRight ? maxX : minX;
+  const y = minY + (maxY - minY) * Math.min(1, Math.max(0, floatingAiDock.yFrac));
+  applyFloatingAiBubblePos(x, y);
+}
+
+function syncFloatingAiBubbleVisibility() {
+  const root = document.getElementById("floatingAiRoot");
+  const appEl = document.getElementById("app");
+  if (!root) return;
+  const show = !!(appEl && !appEl.classList.contains("hidden") && state.page === "home" && !state.businessMode && !isWebLockActive());
+  root.classList.toggle("hidden", !show);
+  if (!show && floatingAiOpen) closeFloatingAiPopup();
+  if (show) positionFloatingAiBubbleFromDock();
+}
+
+function closeFloatingAiPopup() {
+  floatingAiOpen = false;
+  const scrim = document.getElementById("floatingAiScrim");
+  const popup = document.getElementById("floatingAiPopup");
+  const bubble = document.getElementById("floatingAiBubble");
+  if (scrim) scrim.classList.add("hidden");
+  if (popup) popup.classList.add("hidden");
+  if (bubble) bubble.classList.remove("hidden");
+}
+
+function renderFloatingAiPopup() {
+  const popup = document.getElementById("floatingAiPopup");
+  if (!popup) return;
+  const snap = buildAiFinanceSnapshotWeb();
+  if (floatingAiMessages.length === 0) {
+    floatingAiMessages.push({
+      role: "bot",
+      text: `Halo! Skor keuanganmu bulan ${monthLabel(snap.ym)} adalah ${snap.score}/100 (${snap.label}). Ada yang ingin dicek?`,
+    });
+  }
+  const quickPrompts = [
+    "Pos paling boros?",
+    "Budget aman?",
+    "Tips hemat bulan ini",
+    "Cek kartu & hutang",
+  ];
+  popup.classList.toggle("dock-right", !!floatingAiDock.onRight);
+  popup.classList.toggle("dock-left", !floatingAiDock.onRight);
+  popup.innerHTML = `
+    <div class="fai-head">
+      <div class="fai-head-ico" aria-hidden="true"><svg class="ico"><use href="#i-sparkle"/></svg></div>
+      <div class="fai-head-text">
+        <div class="fai-head-title">AI Finance Coach</div>
+        <span class="fai-head-score">Skor ${snap.score}/100 · ${esc(snap.label)}</span>
+      </div>
+      <button type="button" class="fai-head-btn" id="faiExpandBtn" title="Buka layar penuh" aria-label="Buka layar penuh">⛶</button>
+      <button type="button" class="fai-head-btn" id="faiCloseBtn" title="Tutup" aria-label="Tutup">✕</button>
+    </div>
+    <div class="fai-prompts">
+      ${quickPrompts.map((p) => `<button type="button" class="ai-prompt-chip" data-fai-q="${esc(p)}">${esc(p)}</button>`).join("")}
+    </div>
+    <div class="fai-msgs" id="faiMsgs">
+      ${floatingAiMessages.map((m) => `<div class="ai-msg ${m.role}">${esc(m.text)}</div>`).join("")}
+      ${floatingAiSending ? `<div class="ai-msg bot">Menganalisis data keuanganmu...</div>` : ""}
+    </div>
+    <form class="fai-input" id="faiForm">
+      <input type="text" id="faiInp" placeholder="Tanya keuanganmu..." autocomplete="off" ${floatingAiSending ? "disabled" : ""} />
+      <button type="submit" class="btn btn-primary btn-sm" ${floatingAiSending ? "disabled" : ""}>Kirim</button>
+    </form>
+  `;
+  const box = popup.querySelector("#faiMsgs");
+  if (box) box.scrollTop = box.scrollHeight;
+
+  const ask = async (q) => {
+    if (!q || floatingAiSending) return;
+    floatingAiMessages.push({ role: "user", text: q });
+    floatingAiSending = true;
+    renderFloatingAiPopup();
+    const freshSnap = buildAiFinanceSnapshotWeb();
+    const key = state.geminiKey || loadGeminiKey();
+    let reply = "";
+    if (key) {
+      try {
+        const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: `Kamu adalah Catalyst AI Finance (bahasa Indonesia, ringkas, praktis, gunakan HANYA data di bawah):\n${freshSnap.promptContext}\n\nPertanyaan: ${q}` }] }],
+            generationConfig: { temperature: 0.35, maxOutputTokens: 600, thinkingConfig: { thinkingBudget: 0 } },
+          }),
+        });
+        const data = await resp.json();
+        if (resp.ok) reply = (((data.candidates || [])[0] || {}).content || {}).parts?.[0]?.text?.trim() || "";
+      } catch (e) { /* lanjut fallback lokal */ }
+    }
+    if (!reply) {
+      reply = `Ringkasan lokal ${monthLabel(freshSnap.ym)}:\n• Total Aset: ${fmtRpRaw(freshSnap.netWorth)}\n• Pemasukan: ${fmtRpRaw(freshSnap.t.income)} | Pengeluaran: ${fmtRpRaw(freshSnap.t.expense)} (Tabungan ${freshSnap.savingsRate.toFixed(1)}%)\n${freshSnap.topCats.length ? `• Pos terbesar: ${freshSnap.topCats.slice(0, 3).map(([k, v]) => `${k} (${fmtRpRaw(v)})`).join(", ")}\n` : ""}${freshSnap.warnings.length ? `• Budget ≥80%: ${freshSnap.warnings.join(", ")}\n` : "• Semua budget aman.\n"}\n💡 Isi Gemini API Key di Pengaturan untuk diskusi bebas dengan AI.`;
+    }
+    floatingAiSending = false;
+    floatingAiMessages.push({ role: "bot", text: reply });
+    if (floatingAiOpen) renderFloatingAiPopup();
+  };
+
+  popup.querySelector("#faiCloseBtn").addEventListener("click", closeFloatingAiPopup);
+  popup.querySelector("#faiExpandBtn").addEventListener("click", () => {
+    closeFloatingAiPopup();
+    openAiFinanceSheet();
+  });
+  popup.querySelectorAll("[data-fai-q]").forEach((b) => b.addEventListener("click", () => ask(b.dataset.faiQ)));
+  popup.querySelector("#faiForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const inp = popup.querySelector("#faiInp");
+    ask((inp.value || "").trim());
+  });
+}
+
+function openFloatingAiPopup() {
+  floatingAiOpen = true;
+  const scrim = document.getElementById("floatingAiScrim");
+  const popup = document.getElementById("floatingAiPopup");
+  const bubble = document.getElementById("floatingAiBubble");
+  if (bubble) bubble.classList.add("hidden");
+  if (scrim) scrim.classList.remove("hidden");
+  if (popup) popup.classList.remove("hidden");
+  renderFloatingAiPopup();
+}
+
+function initFloatingAiWidget() {
+  if (floatingAiInited) {
+    syncFloatingAiBubbleVisibility();
+    return;
+  }
+  const bubble = document.getElementById("floatingAiBubble");
+  const scrim = document.getElementById("floatingAiScrim");
+  if (!bubble) return;
+  floatingAiInited = true;
+  loadFloatingAiDock();
+  positionFloatingAiBubbleFromDock();
+
+  let dragging = false;
+  let moved = false;
+  let startPtrX = 0, startPtrY = 0;
+  let curX = 0, curY = 0;
+
+  bubble.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    dragging = true;
+    moved = false;
+    startPtrX = e.clientX;
+    startPtrY = e.clientY;
+    const { minX, maxX, minY, maxY } = floatingAiBounds();
+    curX = floatingAiDock.onRight ? maxX : minX;
+    curY = minY + (maxY - minY) * floatingAiDock.yFrac;
+    bubble.classList.add("dragging");
+    if (bubble.setPointerCapture) bubble.setPointerCapture(e.pointerId);
+  });
+
+  bubble.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - startPtrX;
+    const dy = e.clientY - startPtrY;
+    if (!moved && Math.hypot(dx, dy) > 6) moved = true;
+    if (!moved) return;
+    const { minX, maxX, minY, maxY } = floatingAiBounds();
+    const nx = Math.min(maxX, Math.max(minX, curX + dx));
+    const ny = Math.min(maxY, Math.max(minY, curY + dy));
+    applyFloatingAiBubblePos(nx, ny);
+  });
+
+  const endDrag = (e) => {
+    if (!dragging) return;
+    dragging = false;
+    bubble.classList.remove("dragging");
+    if (bubble.releasePointerCapture) {
+      try { bubble.releasePointerCapture(e.pointerId); } catch (err) {}
+    }
+    if (!moved) {
+      openFloatingAiPopup();
+      return;
+    }
+    const { bubbleSize, minX, maxX, minY, maxY } = floatingAiBounds();
+    const finalX = Math.min(maxX, Math.max(minX, curX + (e.clientX - startPtrX)));
+    const finalY = Math.min(maxY, Math.max(minY, curY + (e.clientY - startPtrY)));
+    const midX = (minX + maxX + bubbleSize) / 2;
+    const onRight = (finalX + bubbleSize / 2) >= midX;
+    const yFrac = maxY > minY ? (finalY - minY) / (maxY - minY) : 0.76;
+    saveFloatingAiDock({ onRight, yFrac: Math.min(1, Math.max(0, yFrac)) });
+    positionFloatingAiBubbleFromDock();
+  };
+
+  bubble.addEventListener("pointerup", endDrag);
+  bubble.addEventListener("pointercancel", endDrag);
+  if (scrim) scrim.addEventListener("click", closeFloatingAiPopup);
+  window.addEventListener("resize", () => {
+    if (!dragging) positionFloatingAiBubbleFromDock();
+  });
+  syncFloatingAiBubbleVisibility();
 }

@@ -920,6 +920,16 @@
             <div class="page-body settings" id="settingsBody"></div>
         </section>
 
+        <!-- Floating AI Chat Bubble (Snap Kiri/Kanan) + Floating Chat Popup khusus Beranda -->
+        <div id="floatingAiRoot" class="fai-root hidden" aria-live="polite">
+            <div id="floatingAiScrim" class="fai-scrim hidden"></div>
+            <div id="floatingAiPopup" class="fai-popup hidden" role="dialog" aria-label="AI Finance Coach"></div>
+            <button id="floatingAiBubble" class="fai-bubble" type="button" aria-label="Buka AI Finance Chat" title="AI Finance Coach (geser ke pinggir kiri/kanan)">
+                <svg class="ico"><use href="#i-sparkle"/></svg>
+                <span class="fai-dot" aria-hidden="true"></span>
+            </button>
+        </div>
+
         <!-- Navigasi bawah -->
         <nav class="bottom-nav" aria-label="Navigasi utama">
             <button class="nav-tab active" type="button" data-tab="home"><svg class="ico"><use href="#i-home"/></svg><span>Home</span></button>
