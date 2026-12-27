@@ -11,8 +11,8 @@
  */
 "use strict";
 
-const APP_VERSION = "3.9.3";
-const APK_FILENAME = "Catalyst-v3.9.3-release.apk";
+const APP_VERSION = "3.9.4";
+const APK_FILENAME = "Catalyst-v3.9.4-release.apk";
 const APK_SIZE_LABEL = "~37,5 MB";
 function apkDownloadUrl() {
   return (typeof window !== "undefined" && window.CATALYST_APK_URL && String(window.CATALYST_APK_URL).trim())
@@ -102,6 +102,57 @@ function loadBusinessCfg() {
 
 function loadGeminiKey() {
   try { return String(localStorage.getItem(LS_GEMINI_KEY) || "").trim(); } catch (e) { return ""; }
+}
+function validateGeminiApiKeyFormatWeb(rawKey) {
+  const clean = String(rawKey || "").trim();
+  if (!clean) return { ok: false, message: "API Key Gemini kosong." };
+  if (/\s/.test(clean)) {
+    return { ok: false, message: "API Key tidak boleh mengandung spasi atau baris baru. Salin ulang key utuh dari aistudio.google.com/apikey." };
+  }
+  if (!clean.startsWith("AIza")) {
+    return { ok: false, message: "Format API Key Gemini tidak valid — harus diawali \"AIza...\" dari aistudio.google.com/apikey." };
+  }
+  if (!/^AIza[0-9A-Za-z_-]{31,60}$/.test(clean)) {
+    return { ok: false, message: `Panjang atau karakter API Key Gemini tidak valid (${clean.length} karakter). Pastikan key disalin utuh.` };
+  }
+  return { ok: true, key: clean };
+}
+async function validateGeminiApiKeyLiveWeb(rawKey) {
+  const fmt = validateGeminiApiKeyFormatWeb(rawKey);
+  if (!fmt.ok) return fmt;
+  const clean = fmt.key;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return { ok: false, message: "Tidak bisa memverifikasi API Key saat offline. Sambungkan internet lalu coba lagi." };
+  }
+  try {
+    const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(clean)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: "ok" }] }],
+        generationConfig: { maxOutputTokens: 1, thinkingConfig: { thinkingBudget: 0 } },
+      }),
+    });
+    if (resp.ok) return { ok: true, key: clean, message: "API Key Gemini valid & aktif ✓" };
+    let bodyText = "";
+    try { bodyText = await resp.text(); } catch (e) {}
+    const lower = bodyText.toLowerCase();
+    if (lower.includes("reported as leaked") || lower.includes("leaked")) {
+      return { ok: false, message: "API Key Gemini ini diblokir Google karena terdeteksi bocor. Buat API Key baru gratis di aistudio.google.com/apikey." };
+    }
+    if (lower.includes("api_key_invalid") || lower.includes("api key not valid") || (resp.status === 400 && lower.includes("api key"))) {
+      return { ok: false, message: "API Key Gemini tidak valid. Periksa kembali atau buat kunci baru di aistudio.google.com/apikey." };
+    }
+    if (resp.status === 429 || lower.includes("resource_exhausted") || lower.includes("quota")) {
+      return { ok: false, message: "API Key tidak dapat diverifikasi karena kuota/limit sedang penuh (429). Coba beberapa saat lagi atau gunakan kunci baru." };
+    }
+    if (resp.status === 403) {
+      return { ok: false, message: "Akses API Key Gemini ditolak Google (403). Pastikan kunci aktif & tidak dibatasi." };
+    }
+    return { ok: false, message: `Verifikasi API Key gagal (HTTP ${resp.status}). Periksa kembali API Key Anda.` };
+  } catch (err) {
+    return { ok: false, message: "Gagal menghubungi server Google Gemini untuk verifikasi. Periksa koneksi internet lalu coba lagi." };
+  }
 }
 
 const DEFAULT_STATS_SECTIONS = [
@@ -7791,8 +7842,9 @@ function renderSettings() {
             <form class="form" id="recGeminiForm" novalidate>
               <label class="field"><span class="field-label">Gemini API Key</span>
                 <input type="password" id="recGeminiKey" placeholder="AIzaSy..." value="${esc(state.geminiKey || "")}" /></label>
+              <div class="form-error" id="recGeminiErr" role="alert"></div>
               <div class="form-actions">
-                <button type="submit" class="btn btn-soft btn-sm">Simpan Gemini Key</button>
+                <button type="submit" class="btn btn-soft btn-sm" id="recGeminiSaveBtn">Verifikasi &amp; Simpan</button>
               </div>
             </form>
           </div>
@@ -7889,8 +7941,9 @@ function renderSettings() {
           <form class="form" id="recGeminiForm" novalidate>
             <label class="field"><span class="field-label">Gemini API Key (gratis di aistudio.google.com)</span>
               <input type="password" id="recGeminiKey" placeholder="AIzaSy..." value="${esc(state.geminiKey || "")}" /></label>
+            <div class="form-error" id="recGeminiErr" role="alert"></div>
             <div class="form-actions">
-              <button type="submit" class="btn btn-soft btn-sm">Simpan Gemini Key</button>
+              <button type="submit" class="btn btn-soft btn-sm" id="recGeminiSaveBtn">Verifikasi &amp; Simpan</button>
             </div>
           </form>
         </div>
@@ -11342,6 +11395,19 @@ function bindEvents() {
       const url = normalizeScriptUrl(document.getElementById("regUrl").value);
       const secret = (document.getElementById("regSecret").value || "").trim();
       const geminiKey = (document.getElementById("regGeminiKey")?.value || "").trim();
+      if (geminiKey) {
+        setupMsg("Memverifikasi Gemini API Key...", false);
+        regConnectBtn.disabled = true;
+        const origTxtPre = regConnectBtn.textContent;
+        regConnectBtn.textContent = "Memverifikasi AI...";
+        const gCheck = await validateGeminiApiKeyLiveWeb(geminiKey);
+        if (!gCheck.ok) {
+          regConnectBtn.disabled = false;
+          regConnectBtn.textContent = origTxtPre;
+          return setupMsg(gCheck.message, true);
+        }
+        regConnectBtn.textContent = origTxtPre;
+      }
       setupMsg("Menghubungkan & menyetel secret...", false);
       regConnectBtn.disabled = true;
       const origTxt = regConnectBtn.textContent;
@@ -11720,12 +11786,27 @@ function bindEvents() {
       }
     } else if (form.id === "recGeminiForm") {
       e.preventDefault();
+      const errEl = form.querySelector("#recGeminiErr");
+      const btn = form.querySelector("#recGeminiSaveBtn") || form.querySelector("button[type=submit]");
+      if (errEl) errEl.textContent = "";
       const key = (document.getElementById("recGeminiKey").value || "").trim();
-      state.geminiKey = key;
-      if (key) localStorage.setItem(LS_GEMINI_KEY, key);
-      else localStorage.removeItem(LS_GEMINI_KEY);
+      if (!key) {
+        state.geminiKey = "";
+        localStorage.removeItem(LS_GEMINI_KEY);
+        renderSettings();
+        toast("Gemini API Key dihapus");
+        return;
+      }
+      const res = await withBusy(btn, "Memverifikasi...", () => validateGeminiApiKeyLiveWeb(key));
+      if (!res.ok) {
+        if (errEl) errEl.textContent = res.message;
+        toast(res.message, "error");
+        return;
+      }
+      state.geminiKey = res.key;
+      localStorage.setItem(LS_GEMINI_KEY, res.key);
       renderSettings();
-      toast(key ? "Gemini API Key tersimpan ✨" : "Gemini API Key dihapus");
+      toast(res.message || "API Key Gemini valid & tersimpan ✨");
     }
   });
 

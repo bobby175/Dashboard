@@ -1,7 +1,7 @@
 {
-  "versionCode": 29,
-  "versionName": "3.9.3",
-  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.9.3-release.apk",
-  "releaseNotes": "Update v3.9.3: Pilihan 6 Tema Warna (Candy Berry, Ocean Cobalt, Matcha Emerald, Sunset Amber, Royal Violet, Graphite Gold) lengkap untuk mode Terang & Gelap di Android dan Web Dashboard — seluruh header, tombol, navigasi, FAB, dan Floating AI Bubble langsung berubah otomatis.",
+  "versionCode": 30,
+  "versionName": "3.9.4",
+  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.9.4-release.apk",
+  "releaseNotes": "Update v3.9.4: Validasi format & verifikasi live Gemini API Key ke server Google sebelum disimpan (di Pengaturan maupun saat Daftar Cloud, Android & Web) — key yang salah, tidak valid, atau diblokir/bocor otomatis ditolak dan tidak tersimpan.",
   "publishedAt": "2026-12-27"
 }
