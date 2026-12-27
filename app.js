@@ -11,8 +11,8 @@
  */
 "use strict";
 
-const APP_VERSION = "3.9.4";
-const APK_FILENAME = "Catalyst-v3.9.4-release.apk";
+const APP_VERSION = "3.9.5";
+const APK_FILENAME = "Catalyst-v3.9.5-release.apk";
 const APK_SIZE_LABEL = "~37,5 MB";
 function apkDownloadUrl() {
   return (typeof window !== "undefined" && window.CATALYST_APK_URL && String(window.CATALYST_APK_URL).trim())
@@ -2435,16 +2435,12 @@ function renderHome() {
   document.getElementById("todayLabel").textContent = longDateLabel(todayIso());
   const balEl = document.getElementById("kpiBalance");
   if (balEl) {
-    if (state.hide) {
-      balEl.textContent = "Rp ••••••";
-    } else {
-      const neg = curBal < 0 ? "-" : "";
-      const digits = neg + Math.abs(Math.round(curBal)).toLocaleString("id-ID");
-      balEl.innerHTML = `<span class="rp-prefix">Rp</span>${esc(digits)}`;
-    }
+    animateHeroBalanceWeb(balEl, curBal, state.hide);
   }
-  document.getElementById("kpiIncome").textContent = fmtRp(totals.income);
-  document.getElementById("kpiExpense").textContent = fmtRp(totals.expense);
+  const incEl = document.getElementById("kpiIncome");
+  if (incEl) animateSimpleRpWeb(incEl, "kpi:income", totals.income, state.hide);
+  const expEl = document.getElementById("kpiExpense");
+  if (expEl) animateSimpleRpWeb(expEl, "kpi:expense", totals.expense, state.hide);
   const incMomEl = document.getElementById("kpiIncomeMom");
   if (incMomEl) {
     const m = formatMomDelta(totals.income, prevTotals.income);
@@ -2654,11 +2650,151 @@ function renderAccounts() {
           </div>
         </div>
         <div class="acct-bottom">
-          <div class="acct-val ${valSizeCls} ${val < 0 ? "neg" : ""}">${esc(valText)}</div>
+          <div class="acct-val ${valSizeCls} ${val < 0 ? "neg" : ""}" data-acct-val="${esc(name)}">${esc(valText)}</div>
           <div class="acct-bar"><span style="width:${ratio.toFixed(1)}%"></span></div>
         </div>
       </button>`;
   }).join("");
+
+  // Animasi Smooth Count-Up/Down + highlight border untuk tiap kartu Dompet & Akun
+  if (!state.hide) {
+    shown.forEach((name) => {
+      const val = Number(map[name]) || 0;
+      const valEl = [...el.querySelectorAll("[data-acct-val]")].find((node) => node.dataset.acctVal === name);
+      if (!valEl) return;
+      const cardEl = valEl.closest(".acct");
+      animateWalletRpWeb(valEl, cardEl, `wallet:${name.toLowerCase()}`, val);
+    });
+  }
+}
+
+// =========================================================================
+//  ANIMASI NOMINAL SMOOTH COUNT-UP/DOWN + PIL DELTA & FLASH (OPSI 3 + DELTA)
+// =========================================================================
+const animNumPrev = Object.create(null);
+const animNumRaf = Object.create(null);
+
+function cancelAnimNum(key) {
+  if (animNumRaf[key]) {
+    cancelAnimationFrame(animNumRaf[key]);
+    delete animNumRaf[key];
+  }
+}
+
+function runCountUpRaf(key, fromVal, toVal, durationMs, onFrame) {
+  cancelAnimNum(key);
+  const start = performance.now();
+  const step = (now) => {
+    const t = Math.min(1, (now - start) / durationMs);
+    const eased = 1 - Math.pow(1 - t, 3);
+    const cur = fromVal + (toVal - fromVal) * eased;
+    onFrame(cur, t >= 1);
+    if (t < 1) {
+      animNumRaf[key] = requestAnimationFrame(step);
+    } else {
+      delete animNumRaf[key];
+    }
+  };
+  animNumRaf[key] = requestAnimationFrame(step);
+}
+
+function formatDigitsIdWeb(val) {
+  const rounded = Math.round(Number(val) || 0);
+  const neg = rounded < 0 ? "-" : "";
+  return neg + Math.abs(rounded).toLocaleString("id-ID");
+}
+
+function animateHeroBalanceWeb(balEl, target, hidden) {
+  const key = "kpi:balance";
+  if (hidden) {
+    cancelAnimNum(key);
+    animNumPrev[key] = target;
+    balEl.textContent = "Rp ••••••";
+    return;
+  }
+  const hasPrev = Object.prototype.hasOwnProperty.call(animNumPrev, key);
+  const prev = hasPrev ? animNumPrev[key] : 0;
+  const delta = hasPrev ? (target - prev) : 0;
+  const isUpdate = hasPrev && Math.abs(delta) >= 0.5;
+  animNumPrev[key] = target;
+
+  let numSpan = balEl.querySelector(".kpi-num-digits");
+  if (!numSpan) {
+    balEl.innerHTML = `<span class="rp-prefix">Rp</span><span class="kpi-num-digits">${esc(formatDigitsIdWeb(prev))}</span>`;
+    numSpan = balEl.querySelector(".kpi-num-digits");
+  }
+
+  // Pil delta melayang & kilau warna hanya saat ada perubahan transaksi (bukan saat pertama buka)
+  const oldPill = balEl.querySelector(".kpi-delta-pill");
+  if (oldPill) oldPill.remove();
+  numSpan.classList.remove("num-flash-up", "num-flash-down");
+
+  if (isUpdate) {
+    void numSpan.offsetWidth;
+    numSpan.classList.add(delta > 0 ? "num-flash-up" : "num-flash-down");
+    const pill = document.createElement("span");
+    pill.className = `kpi-delta-pill ${delta > 0 ? "pos" : "neg"}`;
+    pill.textContent = `${delta > 0 ? "+Rp " : "−Rp "}${Math.abs(Math.round(delta)).toLocaleString("id-ID")}`;
+    balEl.appendChild(pill);
+    setTimeout(() => { if (pill.parentNode) pill.remove(); }, 2300);
+  }
+
+  const fromVal = hasPrev ? prev : 0;
+  if (Math.abs(target - fromVal) < 0.5) {
+    numSpan.textContent = formatDigitsIdWeb(target);
+    return;
+  }
+  runCountUpRaf(key, fromVal, target, hasPrev ? 520 : 720, (cur, done) => {
+    numSpan.textContent = formatDigitsIdWeb(done ? target : cur);
+  });
+}
+
+function animateSimpleRpWeb(el, key, target, hidden) {
+  if (hidden) {
+    cancelAnimNum(key);
+    animNumPrev[key] = target;
+    el.textContent = "Rp ••••••";
+    return;
+  }
+  const hasPrev = Object.prototype.hasOwnProperty.call(animNumPrev, key);
+  const prev = hasPrev ? animNumPrev[key] : 0;
+  const delta = hasPrev ? (target - prev) : 0;
+  animNumPrev[key] = target;
+
+  el.classList.remove("num-flash-up", "num-flash-down");
+  if (hasPrev && Math.abs(delta) >= 0.5) {
+    void el.offsetWidth;
+    el.classList.add(delta > 0 ? "num-flash-up" : "num-flash-down");
+  }
+  if (Math.abs(target - prev) < 0.5) {
+    el.textContent = fmtRpRaw(target);
+    return;
+  }
+  runCountUpRaf(key, prev, target, hasPrev ? 520 : 700, (cur, done) => {
+    el.textContent = fmtRpRaw(done ? target : cur);
+  });
+}
+
+function animateWalletRpWeb(valEl, cardEl, key, target) {
+  const hasPrev = Object.prototype.hasOwnProperty.call(animNumPrev, key);
+  const prev = hasPrev ? animNumPrev[key] : 0;
+  const delta = hasPrev ? (target - prev) : 0;
+  animNumPrev[key] = target;
+
+  if (hasPrev && Math.abs(delta) >= 0.5 && cardEl) {
+    const cls = delta > 0 ? "acct-flash-in" : "acct-flash-out";
+    cardEl.classList.remove("acct-flash-in", "acct-flash-out");
+    void cardEl.offsetWidth;
+    cardEl.classList.add(cls);
+    setTimeout(() => cardEl.classList.remove(cls), 1400);
+  }
+  if (Math.abs(target - prev) < 0.5) {
+    valEl.textContent = fmtRpRaw(target);
+    return;
+  }
+  runCountUpRaf(key, prev, target, hasPrev ? 500 : 660, (cur, done) => {
+    valEl.textContent = fmtRpRaw(done ? target : cur);
+  });
 }
 
 function openAddAccountCatalogSheet({ onSelect = null } = {}) {

@@ -2853,3 +2853,59 @@ body[data-business="1"] .bottom-nav {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* =========================================================================
+   ANIMASI NOMINAL COUNT-UP/DOWN + PIL DELTA & FLASH (OPSI 3 + DELTA)
+   ========================================================================= */
+.hero-balance {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.kpi-num-digits {
+  font-variant-numeric: tabular-nums;
+  transition: text-shadow 0.3s ease;
+}
+.kpi-delta-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0;
+  line-height: 1.25;
+  vertical-align: middle;
+  animation: kpiDeltaPop 2.2s ease forwards;
+}
+.kpi-delta-pill.pos {
+  background: rgba(16, 185, 129, 0.28);
+  color: #BBF7D0;
+}
+.kpi-delta-pill.neg {
+  background: rgba(244, 63, 94, 0.30);
+  color: #FECDD3;
+}
+@keyframes kpiDeltaPop {
+  0% { opacity: 0; transform: translateY(6px) scale(0.9); }
+  16% { opacity: 1; transform: translateY(0) scale(1); }
+  80% { opacity: 1; transform: translateY(-1px) scale(1); }
+  100% { opacity: 0; transform: translateY(-7px) scale(0.94); }
+}
+@keyframes numFlashUp {
+  0% { text-shadow: 0 0 18px rgba(134, 239, 172, 0.95); }
+  100% { text-shadow: none; }
+}
+@keyframes numFlashDown {
+  0% { text-shadow: 0 0 18px rgba(253, 164, 175, 0.95); }
+  100% { text-shadow: none; }
+}
+.num-flash-up { animation: numFlashUp 950ms ease-out; }
+.num-flash-down { animation: numFlashDown 950ms ease-out; }
+.acct.acct-flash-in {
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.72), var(--shadow-sm);
+}
+.acct.acct-flash-out {
+  box-shadow: 0 0 0 2px rgba(244, 63, 94, 0.72), var(--shadow-sm);
+}

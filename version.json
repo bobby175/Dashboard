@@ -1,7 +1,7 @@
 {
-  "versionCode": 30,
-  "versionName": "3.9.4",
-  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.9.4-release.apk",
-  "releaseNotes": "Update v3.9.4: Validasi format & verifikasi live Gemini API Key ke server Google sebelum disimpan (di Pengaturan maupun saat Daftar Cloud, Android & Web) — key yang salah, tidak valid, atau diblokir/bocor otomatis ditolak dan tidak tersimpan.",
+  "versionCode": 31,
+  "versionName": "3.9.5",
+  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.9.5-release.apk",
+  "releaseNotes": "Update v3.9.5: Animasi nominal Smooth Count-Up/Down + Pil Delta (+Rp / −Rp) dan kilau warna halus pada Total Aset, Pemasukan, Pengeluaran, serta kartu Dompet & Akun saat aplikasi baru dibuka maupun saat ada transaksi baru (Android & Web).",
   "publishedAt": "2026-12-27"
 }
