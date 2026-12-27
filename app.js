@@ -11,8 +11,8 @@
  */
 "use strict";
 
-const APP_VERSION = "3.9.2";
-const APK_FILENAME = "Catalyst-v3.9.2-release.apk";
+const APP_VERSION = "3.9.3";
+const APK_FILENAME = "Catalyst-v3.9.3-release.apk";
 const APK_SIZE_LABEL = "~37,5 MB";
 function apkDownloadUrl() {
   return (typeof window !== "undefined" && window.CATALYST_APK_URL && String(window.CATALYST_APK_URL).trim())
@@ -41,6 +41,7 @@ const LS_ACCOUNT_PREFS_AT = "ck_dashboard_account_prefs_at_v1";
 const LS_ACCOUNT_PREFS_DIRTY = "ck_dashboard_account_prefs_dirty_v1";
 const LS_ACCOUNT_PREFS_SYNCED_URL = "ck_dashboard_account_prefs_synced_url_v1";
 const LS_THEME = "ck_dashboard_theme";
+const LS_PALETTE = "ck_dashboard_palette";
 const LS_CACHE = "ck_dashboard_cache_v1";
 const LS_NOTIFY = "ck_dashboard_notify";
 const LS_INSTALL_DISMISS = "ck_dashboard_install_dismissed";
@@ -247,6 +248,7 @@ const state = {
   hist: { tipe: null, akun: null, q: "", sort: "newest" },
   hide: localStorage.getItem(LS_HIDE) === "1",
   theme: localStorage.getItem(LS_THEME) || "system",
+  palette: localStorage.getItem(LS_PALETTE) || "berry",
   notify: localStorage.getItem(LS_NOTIFY) !== "0",
 };
 
@@ -7678,6 +7680,22 @@ function renderSettings() {
       <button class="seg-btn ${state.theme === "system" ? "active" : ""}" type="button" data-theme-pick="system">🌗 Sistem</button>
       <button class="seg-btn ${state.theme === "light" ? "active" : ""}" type="button" data-theme-pick="light">🌸 Terang</button>
       <button class="seg-btn ${state.theme === "dark" ? "active" : ""}" type="button" data-theme-pick="dark">🌙 Gelap</button>
+    </div>
+    <div class="palette-picker-wrap">
+      <div class="palette-picker-label">Tema Warna</div>
+      <div class="palette-grid">
+        ${WEB_THEME_PALETTES.map((p) => {
+          const active = (state.palette || "berry") === p.id;
+          return `
+            <button type="button" class="palette-card ${active ? "active" : ""}" data-palette-pick="${p.id}">
+              <span class="palette-swatch" style="background:${p.grad}">
+                ${active ? `<span class="palette-check" aria-hidden="true">✓</span>` : ""}
+              </span>
+              <span class="palette-name">${esc(p.label)}</span>
+              <span class="palette-sub">${esc(p.subtitle)}</span>
+            </button>`;
+        }).join("")}
+      </div>
     </div>`;
 
   const appsSectionHtml = `
@@ -10215,10 +10233,24 @@ const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
 function resolvedTheme() {
   return state.theme === "dark" || (state.theme === "system" && darkQuery.matches) ? "dark" : "light";
 }
+const WEB_THEME_PALETTES = [
+  { id: "berry", label: "Candy Berry", subtitle: "Pink & Lavender khas Catalyst", grad: "linear-gradient(135deg,#D63F86,#A04FD6 55%,#6F5BEA)", metaLight: "#D63F86", metaDark: "#B8336F" },
+  { id: "ocean", label: "Ocean Cobalt", subtitle: "Biru segar fintech modern", grad: "linear-gradient(135deg,#0284C7,#2563EB 55%,#4F46E5)", metaLight: "#1D4ED8", metaDark: "#0369A1" },
+  { id: "emerald", label: "Matcha Emerald", subtitle: "Hijau tenang & fokus tumbuh", grad: "linear-gradient(135deg,#059669,#0D9488 55%,#0891B2)", metaLight: "#047857", metaDark: "#047857" },
+  { id: "sunset", label: "Sunset Amber", subtitle: "Hangat karamel & koral cerah", grad: "linear-gradient(135deg,#EA580C,#F97316 55%,#E11D48)", metaLight: "#C2410C", metaDark: "#C2410C" },
+  { id: "royal", label: "Royal Violet", subtitle: "Indigo & ungu elegan", grad: "linear-gradient(135deg,#4F46E5,#7C3AED 55%,#A855F7)", metaLight: "#6D28D9", metaDark: "#4338CA" },
+  { id: "obsidian", label: "Graphite Gold", subtitle: "Minimalis gelap & aksen emas", grad: "linear-gradient(135deg,#1E293B,#334155 55%,#92400E)", metaLight: "#1E293B", metaDark: "#0F172A" },
+];
+function resolvedPaletteMeta() {
+  return WEB_THEME_PALETTES.find((p) => p.id === state.palette) || WEB_THEME_PALETTES[0];
+}
 function applyTheme() {
   const theme = resolvedTheme();
+  const pal = resolvedPaletteMeta();
   document.documentElement.setAttribute("data-theme", theme);
-  document.getElementById("metaThemeColor").setAttribute("content", theme === "dark" ? "#B8336F" : "#D63F86");
+  document.documentElement.setAttribute("data-palette", pal.id);
+  const metaEl = document.getElementById("metaThemeColor");
+  if (metaEl) metaEl.setAttribute("content", theme === "dark" ? pal.metaDark : pal.metaLight);
 }
 function setTheme(pref) {
   state.theme = pref;
@@ -10226,6 +10258,15 @@ function setTheme(pref) {
   applyTheme();
   renderSettings();
   if (state.page === "stats") renderStats(); // warna grafik mengikuti tema
+}
+function setPalette(id) {
+  const pal = WEB_THEME_PALETTES.find((p) => p.id === id) || WEB_THEME_PALETTES[0];
+  state.palette = pal.id;
+  localStorage.setItem(LS_PALETTE, pal.id);
+  applyTheme();
+  renderSettings();
+  if (state.page === "stats") renderStats();
+  toast(`Tema "${pal.label}" diterapkan ✨`);
 }
 
 // ---------------- Install (PWA) ----------------
@@ -10432,6 +10473,7 @@ function exportBackupJson() {
       telegramToken: state.telegram ? state.telegram.token : "",
       telegramChatId: state.telegram ? state.telegram.chatId : "",
       themeMode: state.theme || "system",
+      themePalette: state.palette || "berry",
       hideBalance: !!state.hide,
       addedAccounts: loadAddedAccounts(),
       accountOrder: normalizedAccountOrder(),
@@ -10507,6 +10549,9 @@ function restoreBackupPayloadWeb(obj) {
     saveMoneyHidden(s.hiddenMoneySections, { sync: false });
   }
   applyMoneyOrderToDom();
+  if (s.themePalette) {
+    setPalette(String(s.themePalette).trim().toLowerCase());
+  }
   if (s.businessModeEnabled !== undefined) {
     state.businessMode = !!s.businessModeEnabled;
     localStorage.setItem(LS_BUSINESS_MODE, state.businessMode ? "1" : "0");
@@ -11403,7 +11448,7 @@ function bindEvents() {
       if (homeFilterMenuEl) homeFilterMenuEl.classList.add("hidden");
       return renderHome();
     }
-    const el = target.closest("[data-tab],[data-goto],[data-tx],[data-env-id],[data-gift-id],[data-env-tab],[data-env-sort],[data-env-reply],[data-env-export],[data-biz-tab],[data-biz-month],[data-biz-filter],[data-biz-tx],[data-biz-export],[data-mode-pill],[data-open-wallet],[data-debt-tab],[data-debt-filter],[data-debt-pay],[data-debt-history],[data-debt-edit],[data-debt-del],[data-filter-kind],[data-month],[data-budget-month],[data-budget],[data-goal-edit],[data-goal-tabung],[data-recurring],[data-download],[data-theme-pick],[data-action],[data-sheet-close],[data-gran],[data-stats-tab],[data-chart-type],[data-cat-kind],[data-heat-day],[data-add],[data-crypto-open],[data-crypto-edit],[data-crypto-add-coin]");
+    const el = target.closest("[data-tab],[data-goto],[data-tx],[data-env-id],[data-gift-id],[data-env-tab],[data-env-sort],[data-env-reply],[data-env-export],[data-biz-tab],[data-biz-month],[data-biz-filter],[data-biz-tx],[data-biz-export],[data-mode-pill],[data-open-wallet],[data-debt-tab],[data-debt-filter],[data-debt-pay],[data-debt-history],[data-debt-edit],[data-debt-del],[data-filter-kind],[data-month],[data-budget-month],[data-budget],[data-goal-edit],[data-goal-tabung],[data-recurring],[data-download],[data-theme-pick],[data-palette-pick],[data-action],[data-sheet-close],[data-gran],[data-stats-tab],[data-chart-type],[data-cat-kind],[data-heat-day],[data-add],[data-crypto-open],[data-crypto-edit],[data-crypto-add-coin]");
     if (!el) return;
     const d = el.dataset;
     if (d.sheetClose !== undefined) return closeSheet();
@@ -11479,6 +11524,7 @@ function bindEvents() {
       return d.download === "pdf" ? downloadSettlementPdf() : downloadSettlementCsv();
     }
     if (d.themePick) return setTheme(d.themePick);
+    if (d.palettePick) return setPalette(d.palettePick);
     if (d.gran) { state.gran = d.gran; return renderStats(); }
     if (d.statsTab) { state.statsTab = d.statsTab; return renderStats(); }
     if (d.chartType) { state.statsPrefs.useBarChart = d.chartType === "bar"; saveStatsPrefs(); return renderStats(); }
