@@ -11,8 +11,8 @@
  */
 "use strict";
 
-const APP_VERSION = "3.9.5";
-const APK_FILENAME = "Catalyst-v3.9.5-release.apk";
+const APP_VERSION = "3.9.6";
+const APK_FILENAME = "Catalyst-v3.9.6-release.apk";
 const APK_SIZE_LABEL = "~37,5 MB";
 function apkDownloadUrl() {
   return (typeof window !== "undefined" && window.CATALYST_APK_URL && String(window.CATALYST_APK_URL).trim())
@@ -103,20 +103,55 @@ function loadBusinessCfg() {
 function loadGeminiKey() {
   try { return String(localStorage.getItem(LS_GEMINI_KEY) || "").trim(); } catch (e) { return ""; }
 }
+const vertexExpressKeyCache = Object.create(null);
+
 function validateGeminiApiKeyFormatWeb(rawKey) {
   const clean = String(rawKey || "").trim();
   if (!clean) return { ok: false, message: "API Key Gemini kosong." };
   if (/\s/.test(clean)) {
-    return { ok: false, message: "API Key tidak boleh mengandung spasi atau baris baru. Salin ulang key utuh dari aistudio.google.com/apikey." };
+    return { ok: false, message: "API Key tidak boleh mengandung spasi atau baris baru. Salin ulang key utuh dari Google AI Studio." };
   }
-  if (!clean.startsWith("AIza")) {
-    return { ok: false, message: "Format API Key Gemini tidak valid — harus diawali \"AIza...\" dari aistudio.google.com/apikey." };
+  if (clean.includes("...")) {
+    return { ok: false, message: "API Key masih berupa contoh/placeholder. Salin API Key asli dari aistudio.google.com/apikey." };
   }
-  if (!/^AIza[0-9A-Za-z_-]{31,60}$/.test(clean)) {
+  const okLegacy = /^AIza[0-9A-Za-z_-]{31,80}$/.test(clean);
+  const okAq = /^AQ\.[0-9A-Za-z_.-]{20,250}$/.test(clean);
+  if (!okLegacy && !okAq) {
+    if (!clean.startsWith("AIza") && !clean.startsWith("AQ.")) {
+      return { ok: false, message: "Format API Key Gemini tidak valid — harus diawali \"AIza...\" atau \"AQ....\"." };
+    }
     return { ok: false, message: `Panjang atau karakter API Key Gemini tidak valid (${clean.length} karakter). Pastikan key disalin utuh.` };
   }
   return { ok: true, key: clean };
 }
+
+async function fetchGeminiGenerateContentWeb(rawKey, payload) {
+  const clean = String(rawKey || "").trim();
+  const enc = encodeURIComponent(clean);
+  const devUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${enc}`;
+  const vertexUrl = `https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent?key=${enc}`;
+  const body = JSON.stringify(payload);
+  const isAq = clean.startsWith("AQ.");
+
+  if (isAq && vertexExpressKeyCache[clean]) {
+    return fetch(vertexUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body });
+  }
+  const resp = await fetch(devUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body });
+  if (resp.ok || !isAq) return resp;
+
+  const clonedText = await resp.clone().text().catch(() => "");
+  const isLeaked = /reported as leaked|leaked/i.test(clonedText);
+  if (!isLeaked && [400, 401, 403, 404].includes(resp.status)) {
+    const vResp = await fetch(vertexUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body });
+    if (vResp.ok) {
+      vertexExpressKeyCache[clean] = true;
+      return vResp;
+    }
+    return vResp.status !== 404 ? vResp : resp;
+  }
+  return resp;
+}
+
 async function validateGeminiApiKeyLiveWeb(rawKey) {
   const fmt = validateGeminiApiKeyFormatWeb(rawKey);
   if (!fmt.ok) return fmt;
@@ -125,15 +160,19 @@ async function validateGeminiApiKeyLiveWeb(rawKey) {
     return { ok: false, message: "Tidak bisa memverifikasi API Key saat offline. Sambungkan internet lalu coba lagi." };
   }
   try {
-    const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(clean)}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: "ok" }] }],
-        generationConfig: { maxOutputTokens: 1, thinkingConfig: { thinkingBudget: 0 } },
-      }),
+    const resp = await fetchGeminiGenerateContentWeb(clean, {
+      contents: [{ parts: [{ text: "ok" }] }],
+      generationConfig: { maxOutputTokens: 1, thinkingConfig: { thinkingBudget: 0 } },
     });
-    if (resp.ok) return { ok: true, key: clean, message: "API Key Gemini valid & aktif ✓" };
+    if (resp.ok) {
+      return {
+        ok: true,
+        key: clean,
+        message: vertexExpressKeyCache[clean]
+          ? "API Key Gemini (Vertex AI AQ.) valid & aktif ✓"
+          : "API Key Gemini valid & aktif ✓",
+      };
+    }
     let bodyText = "";
     try { bodyText = await resp.text(); } catch (e) {}
     const lower = bodyText.toLowerCase();
@@ -142,6 +181,9 @@ async function validateGeminiApiKeyLiveWeb(rawKey) {
     }
     if (lower.includes("api_key_invalid") || lower.includes("api key not valid") || (resp.status === 400 && lower.includes("api key"))) {
       return { ok: false, message: "API Key Gemini tidak valid. Periksa kembali atau buat kunci baru di aistudio.google.com/apikey." };
+    }
+    if (resp.status === 401) {
+      return { ok: false, message: "API Key tidak terautentikasi (401). Jika key AQ. baru saja dibuat, tunggu ±1 menit hingga aktif lalu coba lagi." };
     }
     if (resp.status === 429 || lower.includes("resource_exhausted") || lower.includes("quota")) {
       return { ok: false, message: "API Key tidak dapat diverifikasi karena kuota/limit sedang penuh (429). Coba beberapa saat lagi atau gunakan kunci baru." };
@@ -7617,13 +7659,9 @@ async function scanBookWithGemini(file, targetMode) {
   const prompt = targetMode === "out"
     ? `Ekstrak SEMUA baris catatan kado/amplop kondangan pada foto ini. Balas JSON Array: [{"name":"...","address":"...","amount":angka,"detailKado":"..."}]`
     : `Ekstrak SEMUA baris buku tamu amplop resepsi Indonesia pada foto ini. Balas JSON Array: [{"name":"...","address":"...","amount":angka,"detailKado":""}]`;
-  const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }, { inlineData: { mimeType: file.type || "image/jpeg", data: base64 } }] }],
-      generationConfig: { temperature: 0.1, responseMimeType: "application/json", thinkingConfig: { thinkingBudget: 0 } },
-    }),
+  const resp = await fetchGeminiGenerateContentWeb(key, {
+    contents: [{ parts: [{ text: prompt }, { inlineData: { mimeType: file.type || "image/jpeg", data: base64 } }] }],
+    generationConfig: { temperature: 0.1, responseMimeType: "application/json", thinkingConfig: { thinkingBudget: 0 } },
   });
   const data = await resp.json();
   if (!resp.ok) throw new Error(friendlyGeminiError(resp.status, (data && data.error && data.error.message) || ""));
@@ -7977,7 +8015,7 @@ function renderSettings() {
           <div class="set-acc-body">
             <form class="form" id="recGeminiForm" novalidate>
               <label class="field"><span class="field-label">Gemini API Key</span>
-                <input type="password" id="recGeminiKey" placeholder="AIzaSy..." value="${esc(state.geminiKey || "")}" /></label>
+                <input type="password" id="recGeminiKey" placeholder="AIza... atau AQ...." value="${esc(state.geminiKey || "")}" /></label>
               <div class="form-error" id="recGeminiErr" role="alert"></div>
               <div class="form-actions">
                 <button type="submit" class="btn btn-soft btn-sm" id="recGeminiSaveBtn">Verifikasi &amp; Simpan</button>
@@ -8076,7 +8114,7 @@ function renderSettings() {
         <div class="set-acc-body">
           <form class="form" id="recGeminiForm" novalidate>
             <label class="field"><span class="field-label">Gemini API Key (gratis di aistudio.google.com)</span>
-              <input type="password" id="recGeminiKey" placeholder="AIzaSy..." value="${esc(state.geminiKey || "")}" /></label>
+              <input type="password" id="recGeminiKey" placeholder="AIza... atau AQ...." value="${esc(state.geminiKey || "")}" /></label>
             <div class="form-error" id="recGeminiErr" role="alert"></div>
             <div class="form-actions">
               <button type="submit" class="btn btn-soft btn-sm" id="recGeminiSaveBtn">Verifikasi &amp; Simpan</button>
@@ -8684,13 +8722,9 @@ function friendlyGeminiError(status, rawMsg) {
 async function callGeminiJson(parts, temperature = 0.1) {
   const key = state.geminiKey || loadGeminiKey();
   if (!key) throw new Error("Isi Gemini API Key di Pengaturan untuk memakai AI Gemini.");
-  const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      contents: [{ parts }],
-      generationConfig: { temperature, responseMimeType: "application/json", thinkingConfig: { thinkingBudget: 0 } },
-    }),
+  const resp = await fetchGeminiGenerateContentWeb(key, {
+    contents: [{ parts }],
+    generationConfig: { temperature, responseMimeType: "application/json", thinkingConfig: { thinkingBudget: 0 } },
   });
   const data = await resp.json();
   if (!resp.ok) throw new Error(friendlyGeminiError(resp.status, (data && data.error && data.error.message) || ""));
@@ -12577,13 +12611,9 @@ function openAiFinanceSheet() {
       let reply = "";
       if (key) {
         try {
-          const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: `Kamu adalah Catalyst AI Finance (bahasa Indonesia, ringkas, praktis, gunakan HANYA data di bawah):\n${snap.promptContext}\n\nPertanyaan: ${q}` }] }],
-              generationConfig: { temperature: 0.35, maxOutputTokens: 600, thinkingConfig: { thinkingBudget: 0 } },
-            }),
+          const resp = await fetchGeminiGenerateContentWeb(key, {
+            contents: [{ parts: [{ text: `Kamu adalah Catalyst AI Finance (bahasa Indonesia, ringkas, praktis, gunakan HANYA data di bawah):\n${snap.promptContext}\n\nPertanyaan: ${q}` }] }],
+            generationConfig: { temperature: 0.35, maxOutputTokens: 600, thinkingConfig: { thinkingBudget: 0 } },
           });
           const data = await resp.json();
           if (resp.ok) {
@@ -13624,13 +13654,9 @@ function renderFloatingAiPopup() {
     let reply = "";
     if (key) {
       try {
-        const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: `Kamu adalah Catalyst AI Finance (bahasa Indonesia, ringkas, praktis, gunakan HANYA data di bawah):\n${freshSnap.promptContext}\n\nPertanyaan: ${q}` }] }],
-            generationConfig: { temperature: 0.35, maxOutputTokens: 600, thinkingConfig: { thinkingBudget: 0 } },
-          }),
+        const resp = await fetchGeminiGenerateContentWeb(key, {
+          contents: [{ parts: [{ text: `Kamu adalah Catalyst AI Finance (bahasa Indonesia, ringkas, praktis, gunakan HANYA data di bawah):\n${freshSnap.promptContext}\n\nPertanyaan: ${q}` }] }],
+          generationConfig: { temperature: 0.35, maxOutputTokens: 600, thinkingConfig: { thinkingBudget: 0 } },
         });
         const data = await resp.json();
         if (resp.ok) reply = (((data.candidates || [])[0] || {}).content || {}).parts?.[0]?.text?.trim() || "";
