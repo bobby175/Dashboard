@@ -11,8 +11,8 @@
  */
 "use strict";
 
-const APP_VERSION = "3.9.8";
-const APK_FILENAME = "Catalyst-v3.9.8-release.apk";
+const APP_VERSION = "3.9.9";
+const APK_FILENAME = "Catalyst-v3.9.9-release.apk";
 const APK_SIZE_LABEL = "~37,5 MB";
 function apkDownloadUrl() {
   return (typeof window !== "undefined" && window.CATALYST_APK_URL && String(window.CATALYST_APK_URL).trim())
@@ -7865,27 +7865,16 @@ function renderSettings() {
   const customEnv = !!(state.envCfg && state.envCfg.url && state.envCfg.secret);
   const local = isLocalMode();
   const geminiBadge = `<span class="set-pill-badge ${state.geminiKey ? "active" : ""}">${state.geminiKey ? "Aktif ✓" : "Opsional"}</span>`;
+  const activePal = resolvedPaletteMeta();
+  const modeTxt = state.theme === "dark" ? "Mode Gelap" : state.theme === "light" ? "Mode Terang" : "Ikuti Sistem";
   const themeSegHtml = `
-    <div class="seg seg-full" id="themeSeg">
-      <button class="seg-btn ${state.theme === "system" ? "active" : ""}" type="button" data-theme-pick="system">🌗 Sistem</button>
-      <button class="seg-btn ${state.theme === "light" ? "active" : ""}" type="button" data-theme-pick="light">🌸 Terang</button>
-      <button class="seg-btn ${state.theme === "dark" ? "active" : ""}" type="button" data-theme-pick="dark">🌙 Gelap</button>
-    </div>
-    <div class="palette-picker-wrap">
-      <div class="palette-picker-label">Tema Warna</div>
-      <div class="palette-grid">
-        ${WEB_THEME_PALETTES.map((p) => {
-          const active = (state.palette || "berry") === p.id;
-          return `
-            <button type="button" class="palette-card ${active ? "active" : ""}" data-palette-pick="${p.id}">
-              <span class="palette-swatch" style="background:${p.grad}">
-                ${active ? `<span class="palette-check" aria-hidden="true">✓</span>` : ""}
-              </span>
-              <span class="palette-name">${esc(p.label)}</span>
-              <span class="palette-sub">${esc(p.subtitle)}</span>
-            </button>`;
-        }).join("")}
+    <div class="set-row">
+      <span class="set-ico" style="background:${activePal.grad};color:#fff;font-size:17px">${activePal.animated ? activePal.emoji : "🎨"}</span>
+      <div class="set-text">
+        <div class="set-title">Tema &amp; Animasi ${activePal.animated ? `<span class="set-pill-badge active" style="margin-left:4px">Animasi</span>` : ""}</div>
+        <div class="set-sub">${esc(activePal.label)} · ${esc(modeTxt)} · ${WEB_THEME_PALETTES.length} tema tersedia</div>
       </div>
+      <button class="btn btn-soft btn-sm" type="button" data-action="open-theme-gallery">Pilih Tema</button>
     </div>`;
 
   const appsSectionHtml = `
@@ -10476,15 +10465,113 @@ function resolvedTheme() {
   return state.theme === "dark" || (state.theme === "system" && darkQuery.matches) ? "dark" : "light";
 }
 const WEB_THEME_PALETTES = [
-  { id: "berry", label: "Candy Berry", subtitle: "Pink & Lavender khas Catalyst", grad: "linear-gradient(135deg,#D63F86,#A04FD6 55%,#6F5BEA)", metaLight: "#D63F86", metaDark: "#B8336F" },
-  { id: "ocean", label: "Ocean Cobalt", subtitle: "Biru segar fintech modern", grad: "linear-gradient(135deg,#0284C7,#2563EB 55%,#4F46E5)", metaLight: "#1D4ED8", metaDark: "#0369A1" },
-  { id: "emerald", label: "Matcha Emerald", subtitle: "Hijau tenang & fokus tumbuh", grad: "linear-gradient(135deg,#059669,#0D9488 55%,#0891B2)", metaLight: "#047857", metaDark: "#047857" },
-  { id: "sunset", label: "Sunset Amber", subtitle: "Hangat karamel & koral cerah", grad: "linear-gradient(135deg,#EA580C,#F97316 55%,#E11D48)", metaLight: "#C2410C", metaDark: "#C2410C" },
-  { id: "royal", label: "Royal Violet", subtitle: "Indigo & ungu elegan", grad: "linear-gradient(135deg,#4F46E5,#7C3AED 55%,#A855F7)", metaLight: "#6D28D9", metaDark: "#4338CA" },
-  { id: "obsidian", label: "Graphite Gold", subtitle: "Minimalis gelap & aksen emas", grad: "linear-gradient(135deg,#1E293B,#334155 55%,#92400E)", metaLight: "#1E293B", metaDark: "#0F172A" },
+  { id: "neko", label: "Kucing Neko", emoji: "🐱", animated: true, subtitle: "Animasi kucing mengintip, berkedip & jejak kaki", grad: "linear-gradient(135deg,#F472B6,#FB923C 55%,#FBBF24)", metaLight: "#DB2777", metaDark: "#9D174D" },
+  { id: "shiba", label: "Shiba Ceria", emoji: "🐶", animated: true, subtitle: "Animasi shiba goyang telinga & hati melayang", grad: "linear-gradient(135deg,#F59E0B,#FB923C 55%,#F43F5E)", metaLight: "#D97706", metaDark: "#B45309" },
+  { id: "sakura", label: "Sakura & Kelinci", emoji: "🌸", animated: true, subtitle: "Kelopak sakura jatuh & kelinci menggemaskan", grad: "linear-gradient(135deg,#EC4899,#F472B6 55%,#C084FC)", metaLight: "#DB2777", metaDark: "#9D174D" },
+  { id: "astronaut", label: "Kucing Astronot", emoji: "🚀", animated: true, subtitle: "Kucing luar angkasa, bintang & meteor lucu", grad: "linear-gradient(135deg,#312E81,#4F46E5 55%,#06B6D4)", metaLight: "#4338CA", metaDark: "#1E1B4B" },
+  { id: "aquarium", label: "Paus & Ubur-ubur", emoji: "🐳", animated: true, subtitle: "Paus mungil berenang, ubur-ubur & gelembung", grad: "linear-gradient(135deg,#0284C7,#0EA5E9 55%,#14B8A6)", metaLight: "#0284C7", metaDark: "#075985" },
+  { id: "berry", label: "Candy Berry", emoji: "🎨", animated: false, subtitle: "Pink & Lavender khas Catalyst", grad: "linear-gradient(135deg,#D63F86,#A04FD6 55%,#6F5BEA)", metaLight: "#D63F86", metaDark: "#B8336F" },
+  { id: "ocean", label: "Ocean Cobalt", emoji: "🎨", animated: false, subtitle: "Biru segar fintech modern", grad: "linear-gradient(135deg,#0284C7,#2563EB 55%,#4F46E5)", metaLight: "#1D4ED8", metaDark: "#0369A1" },
+  { id: "emerald", label: "Matcha Emerald", emoji: "🎨", animated: false, subtitle: "Hijau tenang & fokus tumbuh", grad: "linear-gradient(135deg,#059669,#0D9488 55%,#0891B2)", metaLight: "#047857", metaDark: "#047857" },
+  { id: "sunset", label: "Sunset Amber", emoji: "🎨", animated: false, subtitle: "Hangat karamel & koral cerah", grad: "linear-gradient(135deg,#EA580C,#F97316 55%,#E11D48)", metaLight: "#C2410C", metaDark: "#C2410C" },
+  { id: "royal", label: "Royal Violet", emoji: "🎨", animated: false, subtitle: "Indigo & ungu elegan", grad: "linear-gradient(135deg,#4F46E5,#7C3AED 55%,#A855F7)", metaLight: "#6D28D9", metaDark: "#4338CA" },
+  { id: "obsidian", label: "Graphite Gold", emoji: "🎨", animated: false, subtitle: "Minimalis gelap & aksen emas", grad: "linear-gradient(135deg,#1E293B,#334155 55%,#92400E)", metaLight: "#1E293B", metaDark: "#0F172A" },
 ];
 function resolvedPaletteMeta() {
-  return WEB_THEME_PALETTES.find((p) => p.id === state.palette) || WEB_THEME_PALETTES[0];
+  return WEB_THEME_PALETTES.find((p) => p.id === state.palette) || WEB_THEME_PALETTES.find((p) => p.id === "berry") || WEB_THEME_PALETTES[0];
+}
+function renderThemeAnimMarkup(paletteId) {
+  if (paletteId === "neko") {
+    return `<div class="hero-theme-anim" aria-hidden="true"><svg class="hta-svg" viewBox="0 0 360 140" preserveAspectRatio="xMidYMid slice">
+      <g class="hta-float-1" fill="rgba(255,255,255,0.28)"><ellipse cx="64" cy="92" rx="7" ry="5"/><circle cx="57" cy="84" r="2.6"/><circle cx="62" cy="81" r="2.6"/><circle cx="67" cy="81" r="2.6"/><circle cx="71" cy="84" r="2.6"/></g>
+      <g class="hta-float-2" fill="rgba(255,255,255,0.24)"><ellipse cx="194" cy="96" rx="6" ry="4.5"/><circle cx="188" cy="89" r="2.2"/><circle cx="192" cy="86" r="2.2"/><circle cx="196" cy="86" r="2.2"/><circle cx="200" cy="89" r="2.2"/></g>
+      <g class="hta-bob" transform="translate(298,96)">
+        <path class="hta-wag" d="M-24 14 Q-44 0 -36 -18" fill="none" stroke="rgba(255,255,255,0.34)" stroke-width="6" stroke-linecap="round"/>
+        <polygon points="-22,-6 -18,-34 -2,-18" fill="rgba(255,255,255,0.34)"/>
+        <polygon points="22,-6 18,-34 2,-18" fill="rgba(255,255,255,0.34)"/>
+        <polygon points="-18,-10 -16,-27 -6,-17" fill="rgba(255,209,232,0.52)"/>
+        <polygon points="18,-10 16,-27 6,-17" fill="rgba(255,209,232,0.52)"/>
+        <ellipse cx="0" cy="4" rx="26" ry="21" fill="rgba(255,255,255,0.34)"/>
+        <g class="hta-blink"><circle cx="-10" cy="2" r="3.4" fill="rgba(255,255,255,0.88)"/><circle cx="10" cy="2" r="3.4" fill="rgba(255,255,255,0.88)"/></g>
+        <circle cx="-15" cy="9" r="4" fill="rgba(255,209,232,0.52)"/><circle cx="15" cy="9" r="4" fill="rgba(255,209,232,0.52)"/>
+        <circle cx="0" cy="7" r="2.3" fill="rgba(255,255,255,0.86)"/>
+        <path d="M-14 7 L-30 5 M-14 11 L-29 13 M14 7 L30 5 M14 11 L29 13" stroke="rgba(255,255,255,0.62)" stroke-width="1.5" stroke-linecap="round"/>
+      </g>
+    </svg></div>`;
+  }
+  if (paletteId === "shiba") {
+    return `<div class="hero-theme-anim" aria-hidden="true"><svg class="hta-svg" viewBox="0 0 360 140" preserveAspectRatio="xMidYMid slice">
+      <path class="hta-float-1" d="M74 92 C66 84 68 74 74 80 C80 74 82 84 74 92Z" fill="rgba(255,255,255,0.34)"/>
+      <path class="hta-float-2" d="M210 96 C203 89 205 80 210 85 C215 80 217 89 210 96Z" fill="rgba(255,255,255,0.30)"/>
+      <g class="hta-bob" transform="translate(298,96)">
+        <polygon class="hta-wag" points="-24,-4 -20,-32 -4,-18" fill="rgba(255,255,255,0.34)"/>
+        <polygon class="hta-wag" points="24,-4 20,-32 4,-18" fill="rgba(255,255,255,0.34)"/>
+        <ellipse cx="0" cy="4" rx="28" ry="21" fill="rgba(255,255,255,0.34)"/>
+        <ellipse cx="0" cy="11" rx="19" ry="11" fill="rgba(255,243,196,0.48)"/>
+        <circle cx="-9" cy="-7" r="2.4" fill="rgba(255,255,255,0.8)"/><circle cx="9" cy="-7" r="2.4" fill="rgba(255,255,255,0.8)"/>
+        <g class="hta-blink"><circle cx="-10" cy="1" r="3.3" fill="rgba(255,255,255,0.9)"/><circle cx="10" cy="1" r="3.3" fill="rgba(255,255,255,0.9)"/></g>
+        <ellipse cx="0" cy="8" rx="4.2" ry="2.8" fill="rgba(255,255,255,0.9)"/>
+      </g>
+    </svg></div>`;
+  }
+  if (paletteId === "sakura") {
+    return `<div class="hero-theme-anim" aria-hidden="true"><svg class="hta-svg" viewBox="0 0 360 140" preserveAspectRatio="xMidYMid slice">
+      <ellipse class="hta-petal-1" cx="46" cy="10" rx="7" ry="4" fill="rgba(255,228,242,0.65)"/>
+      <ellipse class="hta-petal-2" cx="128" cy="6" rx="6.5" ry="3.6" fill="rgba(255,228,242,0.58)"/>
+      <ellipse class="hta-petal-3" cx="206" cy="12" rx="7" ry="3.8" fill="rgba(255,228,242,0.62)"/>
+      <ellipse class="hta-petal-4" cx="274" cy="8" rx="6" ry="3.5" fill="rgba(255,228,242,0.55)"/>
+      <g class="hta-bob" transform="translate(302,102)">
+        <g class="hta-wag"><rect x="-15" y="-44" width="11" height="34" rx="5.5" fill="rgba(255,255,255,0.36)"/><rect x="-12" y="-39" width="5" height="24" rx="2.5" fill="rgba(255,214,236,0.56)"/></g>
+        <g class="hta-wag"><rect x="4" y="-44" width="11" height="34" rx="5.5" fill="rgba(255,255,255,0.36)"/><rect x="7" y="-39" width="5" height="24" rx="2.5" fill="rgba(255,214,236,0.56)"/></g>
+        <ellipse cx="0" cy="4" rx="23" ry="19" fill="rgba(255,255,255,0.36)"/>
+        <g class="hta-blink"><circle cx="-8" cy="2" r="3.1" fill="rgba(255,255,255,0.9)"/><circle cx="8" cy="2" r="3.1" fill="rgba(255,255,255,0.9)"/></g>
+        <circle cx="-14" cy="9" r="3.8" fill="rgba(255,214,236,0.55)"/><circle cx="14" cy="9" r="3.8" fill="rgba(255,214,236,0.55)"/>
+        <circle cx="0" cy="7" r="2.2" fill="rgba(255,255,255,0.9)"/>
+      </g>
+    </svg></div>`;
+  }
+  if (paletteId === "astronaut") {
+    return `<div class="hero-theme-anim" aria-hidden="true"><svg class="hta-svg" viewBox="0 0 360 140" preserveAspectRatio="xMidYMid slice">
+      <circle class="hta-twinkle-1" cx="52" cy="30" r="2.5" fill="#fff"/><circle class="hta-twinkle-2" cx="122" cy="84" r="2.2" fill="#fff"/>
+      <circle class="hta-twinkle-1" cx="182" cy="26" r="2.8" fill="#fff"/><circle class="hta-twinkle-2" cx="242" cy="70" r="2.1" fill="#fff"/>
+      <g transform="translate(224,36)"><circle cx="0" cy="0" r="9" fill="rgba(103,232,249,0.32)"/><ellipse cx="0" cy="0" rx="16" ry="3.8" transform="rotate(-16)" fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1.6"/></g>
+      <g class="hta-zero-g" transform="translate(298,78)">
+        <circle cx="0" cy="0" r="25" fill="rgba(255,255,255,0.16)" stroke="rgba(255,255,255,0.54)" stroke-width="2"/>
+        <polygon points="-13,-2 -10,-18 -2,-9" fill="rgba(255,255,255,0.40)"/>
+        <polygon points="13,-2 10,-18 2,-9" fill="rgba(255,255,255,0.40)"/>
+        <circle cx="0" cy="3" r="14" fill="rgba(255,255,255,0.40)"/>
+        <circle cx="-5.5" cy="2" r="2.6" fill="#fff"/><circle cx="5.5" cy="2" r="2.6" fill="#fff"/>
+        <circle cx="-11" cy="-11" r="3" fill="rgba(255,255,255,0.58)"/>
+      </g>
+    </svg></div>`;
+  }
+  if (paletteId === "aquarium") {
+    return `<div class="hero-theme-anim" aria-hidden="true"><svg class="hta-svg" viewBox="0 0 360 140" preserveAspectRatio="xMidYMid slice">
+      <circle class="hta-float-1" cx="62" cy="100" r="5" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="1.5"/>
+      <circle class="hta-float-2" cx="148" cy="108" r="4" fill="none" stroke="rgba(255,255,255,0.42)" stroke-width="1.4"/>
+      <circle class="hta-float-3" cx="256" cy="96" r="5.5" fill="none" stroke="rgba(255,255,255,0.40)" stroke-width="1.5"/>
+      <g class="hta-bob" transform="translate(226,46)">
+        <path d="M-12 0 A12 10 0 0 1 12 0 Z" fill="rgba(255,255,255,0.28)"/>
+        <path d="M-6 0 Q-9 8 -5 14 M0 0 Q3 8 -1 15 M6 0 Q9 8 5 14" fill="none" stroke="rgba(255,255,255,0.34)" stroke-width="1.6" stroke-linecap="round"/>
+      </g>
+      <g class="hta-swim" transform="translate(294,94)">
+        <ellipse cx="0" cy="0" rx="26" ry="17" fill="rgba(255,255,255,0.34)"/>
+        <polygon class="hta-wag" points="22,0 38,-13 33,0 38,11" fill="rgba(255,255,255,0.34)"/>
+        <circle cx="-13" cy="-2" r="3" fill="rgba(255,255,255,0.92)"/>
+        <path d="M-4 -17 Q-7 -30 -16 -27 M-4 -17 Q0 -30 8 -27" fill="none" stroke="rgba(255,255,255,0.58)" stroke-width="1.8" stroke-linecap="round"/>
+      </g>
+    </svg></div>`;
+  }
+  return "";
+}
+function syncHeroThemeAnimation() {
+  const pal = resolvedPaletteMeta();
+  const markup = pal.animated ? renderThemeAnimMarkup(pal.id) : "";
+  document.querySelectorAll(".hero").forEach((heroEl) => {
+    const existing = heroEl.querySelector(":scope > .hero-theme-anim");
+    if (existing) existing.remove();
+    if (markup) heroEl.insertAdjacentHTML("afterbegin", markup);
+  });
 }
 function applyTheme() {
   const theme = resolvedTheme();
@@ -10493,13 +10580,14 @@ function applyTheme() {
   document.documentElement.setAttribute("data-palette", pal.id);
   const metaEl = document.getElementById("metaThemeColor");
   if (metaEl) metaEl.setAttribute("content", theme === "dark" ? pal.metaDark : pal.metaLight);
+  syncHeroThemeAnimation();
 }
 function setTheme(pref) {
   state.theme = pref;
   localStorage.setItem(LS_THEME, pref);
   applyTheme();
   renderSettings();
-  if (state.page === "stats") renderStats(); // warna grafik mengikuti tema
+  if (state.page === "stats") renderStats();
 }
 function setPalette(id) {
   const pal = WEB_THEME_PALETTES.find((p) => p.id === id) || WEB_THEME_PALETTES[0];
@@ -10508,7 +10596,74 @@ function setPalette(id) {
   applyTheme();
   renderSettings();
   if (state.page === "stats") renderStats();
-  toast(`Tema "${pal.label}" diterapkan ✨`);
+  toast(`Tema "${pal.label}" diterapkan ${pal.emoji || "✨"}`);
+}
+function openThemeGallerySheet() {
+  let filter = "all";
+  const renderBody = (body) => {
+    const activePal = resolvedPaletteMeta();
+    const animList = WEB_THEME_PALETTES.filter((p) => p.animated);
+    const classicList = WEB_THEME_PALETTES.filter((p) => !p.animated);
+    const modeTxt = state.theme === "dark" ? "Mode Gelap" : state.theme === "light" ? "Mode Terang" : "Ikuti Sistem";
+
+    const cardHtml = (p) => {
+      const active = activePal.id === p.id;
+      return `
+        <button type="button" class="palette-card ${active ? "active" : ""}" data-gallery-palette="${p.id}">
+          <span class="palette-swatch ${p.animated ? "animated-swatch" : ""}" style="background:${p.grad}">
+            ${p.animated ? renderThemeAnimMarkup(p.id) : ""}
+            ${p.animated ? `<span class="palette-live-tag">${p.emoji} LIVE</span>` : ""}
+            ${active ? `<span class="palette-check" aria-hidden="true">✓</span>` : ""}
+          </span>
+          <span class="palette-name">${p.animated ? `${p.emoji} ` : ""}${esc(p.label)}</span>
+          <span class="palette-sub">${esc(p.subtitle)}</span>
+        </button>`;
+    };
+
+    body.innerHTML = `
+      <div class="theme-preview-hero" style="background:${activePal.grad}">
+        ${activePal.animated ? renderThemeAnimMarkup(activePal.id) : ""}
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span style="font-size:19px">${activePal.emoji}</span>
+          <strong style="font-size:16px">${esc(activePal.label)}</strong>
+          ${activePal.animated ? `<span class="theme-live-badge">ANIMASI</span>` : ""}
+        </div>
+        <div style="font-size:12.5px;opacity:0.92">${esc(activePal.subtitle)}</div>
+        <div style="font-size:11px;opacity:0.75">Pratinjau langsung · ${esc(modeTxt)}</div>
+      </div>
+
+      <div class="seg seg-full" style="margin-bottom:4px">
+        <button class="seg-btn ${state.theme === "system" ? "active" : ""}" type="button" data-gallery-mode="system">🌗 Sistem</button>
+        <button class="seg-btn ${state.theme === "light" ? "active" : ""}" type="button" data-gallery-mode="light">☀️ Terang</button>
+        <button class="seg-btn ${state.theme === "dark" ? "active" : ""}" type="button" data-gallery-mode="dark">🌙 Gelap</button>
+      </div>
+
+      <div class="theme-filter-row">
+        <button type="button" class="theme-filter-btn ${filter === "all" ? "active" : ""}" data-gallery-filter="all">Semua (${WEB_THEME_PALETTES.length})</button>
+        <button type="button" class="theme-filter-btn ${filter === "anim" ? "active" : ""}" data-gallery-filter="anim">✨ Animasi Lucu (${animList.length})</button>
+        <button type="button" class="theme-filter-btn ${filter === "classic" ? "active" : ""}" data-gallery-filter="classic">🎨 Klasik (${classicList.length})</button>
+      </div>
+
+      ${filter === "all" || filter === "anim" ? `
+        <div class="palette-picker-label" style="margin:6px 0 8px">✨ Tema Animasi Lucu</div>
+        <div class="palette-grid" style="margin-bottom:14px">${animList.map(cardHtml).join("")}</div>
+      ` : ""}
+      ${filter === "all" || filter === "classic" ? `
+        <div class="palette-picker-label" style="margin:6px 0 8px">🎨 Tema Klasik &amp; Elegan</div>
+        <div class="palette-grid">${classicList.map(cardHtml).join("")}</div>
+      ` : ""}`;
+
+    body.querySelectorAll("[data-gallery-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => { setTheme(btn.dataset.galleryMode); renderBody(body); });
+    });
+    body.querySelectorAll("[data-gallery-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => { filter = btn.dataset.galleryFilter; renderBody(body); });
+    });
+    body.querySelectorAll("[data-gallery-palette]").forEach((btn) => {
+      btn.addEventListener("click", () => { setPalette(btn.dataset.galleryPalette); renderBody(body); });
+    });
+  };
+  openSheet("Tema & Animasi 🎨", "", renderBody, { wide: true });
 }
 
 // ---------------- Install (PWA) ----------------
@@ -11801,6 +11956,7 @@ function bindEvents() {
       case "open-ai-finance": return openAiFinanceSheet();
       case "open-credit-cards": return openCreditCardSheet();
       case "open-block-rules": return openBlockRulesSheet();
+      case "open-theme-gallery": return openThemeGallerySheet();
       case "open-web-lock": return openWebLockSettingsSheet();
       case "lock-web-now": return lockWebNow();
       case "open-vault": return openBankVaultSheet(state.vaultBank || "Krom Bank");

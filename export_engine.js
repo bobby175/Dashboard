@@ -11,6 +11,11 @@
     sunset:   { primary: [234, 88, 12],  secondary: [225, 29, 72],  soft: [255, 247, 237], softInk: [124, 45, 18] },
     royal:    { primary: [79, 70, 229],  secondary: [147, 51, 234], soft: [238, 242, 255], softInk: [49, 46, 129] },
     obsidian: { primary: [30, 41, 59],   secondary: [180, 83, 9],   soft: [248, 250, 252], softInk: [15, 23, 42] },
+    neko:     { primary: [219, 39, 119], secondary: [234, 88, 12],  soft: [255, 247, 237], softInk: [131, 24, 67] },
+    shiba:    { primary: [217, 119, 6],  secondary: [225, 29, 72],  soft: [254, 249, 195], softInk: [120, 53, 15] },
+    sakura:   { primary: [219, 39, 119], secondary: [147, 51, 234], soft: [253, 242, 248], softInk: [131, 24, 67] },
+    astronaut:{ primary: [67, 56, 202],  secondary: [8, 145, 178],  soft: [238, 242, 255], softInk: [30, 27, 75] },
+    aquarium: { primary: [2, 132, 199],  secondary: [13, 148, 136], soft: [240, 249, 255], softInk: [12, 74, 110] },
   };
 
   const DONUT_COLORS = [
