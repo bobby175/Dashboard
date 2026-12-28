@@ -1,7 +1,7 @@
 {
-  "versionCode": 32,
-  "versionName": "3.9.6",
-  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.9.6-release.apk",
-  "releaseNotes": "Fix v3.9.6: Dukungan penuh API Key Gemini format baru berawalan AQ. (Google AI Studio & Vertex AI Express) beserta auto-fallback endpoint di Android dan Web Dashboard.",
+  "versionCode": 33,
+  "versionName": "3.9.7",
+  "apkUrl": "https://dashboard-catat-keuangan.vercel.app/downloads/Catalyst-v3.9.7-release.apk",
+  "releaseNotes": "Redesign PDF & Export v3.9.7: Tampilan PDF baru bergaya Private Banking (putih bersih, hemat tinta, sinkron tema warna, donut kategori, saldo dompet, header tabel berulang & nomor halaman), opsi Ringkasan 1 Halaman, serta format baru Excel Multi-Sheet (.xlsx) di Android & Web.",
   "publishedAt": "2026-12-28"
 }

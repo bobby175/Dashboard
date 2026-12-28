@@ -4,7 +4,7 @@
  * - Library CDN & Google Fonts: stale-while-revalidate (cepat & tetap jalan offline).
  * - Request ke Apps Script (data keuangan) TIDAK pernah di-cache oleh service worker.
  */
-const CACHE_VERSION = "catalyst-web-v3.9.8";
+const CACHE_VERSION = "catalyst-web-v3.9.9";
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const CDN_CACHE = `${CACHE_VERSION}-cdn`;
 
@@ -13,6 +13,7 @@ const SHELL_FILES = [
   "./index.html",
   "./styles.css",
   "./accounts_catalog.js",
+  "./export_engine.js",
   "./app.js",
   "./manifest.webmanifest",
   "./icons/icon.svg",

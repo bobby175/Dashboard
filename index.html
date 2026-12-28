@@ -35,7 +35,9 @@
     <link rel="stylesheet" href="styles.css" />
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" crossorigin="anonymous" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" crossorigin="anonymous" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" crossorigin="anonymous" defer></script>
     <script src="accounts_catalog.js" defer></script>
+    <script src="export_engine.js" defer></script>
     <script src="app.js" defer></script>
 </head>
 <body>
@@ -468,6 +470,7 @@
                     </button>
                     <div class="pop hidden" id="downloadMenu">
                         <button type="button" data-download="pdf">📄 Laporan PDF</button>
+                        <button type="button" data-download="xlsx">📗 Excel (.xlsx)</button>
                         <button type="button" data-download="csv">📊 Laporan CSV</button>
                     </div>
                 </div>
@@ -610,8 +613,9 @@
                             <div class="card-sub" id="statsExportSub">Simpan ringkasan transaksi &amp; saldo bulan ini</div>
                         </div>
                         <div class="stats-export-btns">
+                            <button class="btn btn-soft btn-sm" type="button" data-download="xlsx">📗 Excel</button>
                             <button class="btn btn-soft btn-sm" type="button" data-download="csv">📊 CSV</button>
-                            <button class="btn btn-primary btn-sm" type="button" data-download="pdf">📄 Unduh PDF</button>
+                            <button class="btn btn-primary btn-sm" type="button" data-download="pdf">📄 PDF</button>
                         </div>
                     </div>
                 </section>
@@ -811,6 +815,7 @@
                 <div class="env-hero-badges">
                     <span class="env-pill-badge" id="envCountBadge">👥 0 tamu · 0 sudah</span>
                     <span class="env-pill-badge" id="envSourceBadge">Tab AmplopResepsi</span>
+                    <button class="env-pill-badge" type="button" data-env-export="xlsx" style="border:none">📗 Excel</button>
                     <button class="env-pill-badge" type="button" data-env-export="csv" style="border:none">📊 CSV</button>
                 </div>
             </header>

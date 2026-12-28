@@ -11,8 +11,8 @@
  */
 "use strict";
 
-const APP_VERSION = "3.9.6";
-const APK_FILENAME = "Catalyst-v3.9.6-release.apk";
+const APP_VERSION = "3.9.7";
+const APK_FILENAME = "Catalyst-v3.9.7-release.apk";
 const APK_SIZE_LABEL = "~37,5 MB";
 function apkDownloadUrl() {
   return (typeof window !== "undefined" && window.CATALYST_APK_URL && String(window.CATALYST_APK_URL).trim())
@@ -42,6 +42,7 @@ const LS_ACCOUNT_PREFS_DIRTY = "ck_dashboard_account_prefs_dirty_v1";
 const LS_ACCOUNT_PREFS_SYNCED_URL = "ck_dashboard_account_prefs_synced_url_v1";
 const LS_THEME = "ck_dashboard_theme";
 const LS_PALETTE = "ck_dashboard_palette";
+const LS_EXPORT_OPTS = "ck_dashboard_export_opts_v1";
 const LS_CACHE = "ck_dashboard_cache_v1";
 const LS_NOTIFY = "ck_dashboard_notify";
 const LS_INSTALL_DISMISS = "ck_dashboard_install_dismissed";
@@ -6609,6 +6610,7 @@ function renderBusiness() {
           <p class="card-sub">Unduh rekap laba rugi &amp; transaksi usaha ${esc(sum.monthLabel)}</p>
         </div>
         <div class="stats-export-btns">
+          <button class="btn btn-soft btn-sm" type="button" data-biz-export="xlsx">📗 Excel</button>
           <button class="btn btn-soft btn-sm" type="button" data-biz-export="csv">📊 CSV</button>
           <button class="btn btn-primary btn-sm" type="button" data-biz-export="pdf">📄 Unduh PDF</button>
         </div>
@@ -6858,103 +6860,66 @@ function downloadBusinessCsv() {
   toast("Laporan Bisnis CSV diunduh 📊");
 }
 
-function downloadBusinessPdf() {
-  const lib = window.jspdf;
-  if (!lib || !lib.jsPDF) {
+function downloadBusinessXlsx() {
+  const sum = computeBusinessSummary(state.bizMonth);
+  if (!window.CatalystExport) return downloadBusinessCsv();
+  const ok = window.CatalystExport.downloadMultiSheetXlsx(`catalyst-bisnis-${sum.ym}.xlsx`, [
+    {
+      name: "Laba Rugi",
+      rows: [
+        ["CATALYST MODE BISNIS · LAPORAN LABA RUGI", sum.monthLabel],
+        [],
+        ["Struktur Laba Rugi", "Jumlah (Rp)"],
+        ["Pendapatan / Omzet Penjualan", Math.round(sum.omzet)],
+        ["(-) Bahan Baku / HPP", Math.round(sum.hpp)],
+        ["= Laba Kotor", Math.round(sum.labaKotor)],
+        ["(-) Biaya Operasional", Math.round(sum.biayaOperasional)],
+        ["= Laba Bersih", Math.round(sum.labaBersih)],
+        ["Margin Laba (%)", `${sum.marginPct.toFixed(1)}%`],
+        [],
+        ["Arus Kas & Kas Usaha", "Jumlah (Rp)"],
+        ["(+) Modal Masuk", Math.round(sum.modalMasuk)],
+        ["(-) Tarik Prive", Math.round(sum.tarikPrive)],
+        ["= Arus Kas Bersih Bulan Ini", Math.round(sum.arusKasBulanIni)],
+        ["Total Saldo Kas Usaha", Math.round(sum.totalSaldoKas)],
+      ],
+    },
+    {
+      name: "Transaksi Bisnis",
+      rows: [
+        ["Tanggal", "Jam", "Jenis", "Kategori", "Deskripsi", "Pihak", "Akun Kas", "Jumlah (Rp)"],
+        ...sum.monthItems
+          .slice()
+          .sort((a, b) => (b.tanggal + (b.jam || "")).localeCompare(a.tanggal + (a.jam || "")))
+          .map((t) => {
+            const m = bizTypeMeta(t.jenis);
+            return [t.tanggal, (t.jam || "").slice(0, 5), m.label, t.kategori, t.deskripsi, t.pihak, t.akunKas, Math.round((t.jumlah || 0) * m.sign)];
+          }),
+      ],
+    },
+    {
+      name: "Kas Usaha",
+      rows: [
+        ["Akun Kas Usaha", "Saldo Akhir (Rp)"],
+        ...sum.cashBalances.map((c) => [c.akunKas, Math.round(c.balance)]),
+      ],
+    },
+  ]);
+  if (!ok) {
+    toast("Library Excel belum termuat, mengunduh CSV sebagai alternatif.", "info");
+    return downloadBusinessCsv();
+  }
+  toast("Laporan Bisnis Excel (.xlsx) diunduh 📗");
+}
+
+function downloadBusinessPdf(opts) {
+  if (!window.CatalystExport || !window.jspdf || !window.jspdf.jsPDF) {
     toast("Library PDF belum termuat. Coba lagi saat online.", "error");
     return;
   }
-  const doc = new lib.jsPDF({ unit: "mm", format: "a4" });
   const sum = computeBusinessSummary(state.bizMonth);
-  const margin = 14;
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const pageHeight = doc.internal.pageSize.getHeight();
-  let y = 44;
-
-  const drawHeader = () => {
-    doc.setFillColor(255, 247, 250);
-    doc.rect(0, 0, pageWidth, pageHeight, "F");
-    doc.setFillColor(214, 63, 134);
-    doc.rect(0, 0, pageWidth, 34, "F");
-    doc.setFillColor(111, 91, 234);
-    doc.circle(pageWidth - 14, -4, 34, "F");
-    doc.setTextColor(255, 255, 255);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(16);
-    doc.text("Laporan Laba Rugi Bisnis", margin, 15);
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(10);
-    doc.text(sum.monthLabel, margin, 23);
-    doc.text("Catalyst · Mode Bisnis", pageWidth - margin, 15, { align: "right" });
-    doc.text(new Date().toLocaleDateString("id-ID"), pageWidth - margin, 23, { align: "right" });
-    doc.setTextColor(61, 42, 63);
-  };
-  const ensure = (h) => {
-    if (y + h > pageHeight - 16) {
-      doc.addPage();
-      drawHeader();
-      y = 44;
-    }
-  };
-  const secTitle = (title) => {
-    ensure(14);
-    doc.setFillColor(255, 227, 240);
-    doc.roundedRect(margin, y - 5, pageWidth - margin * 2, 9, 2.5, 2.5, "F");
-    doc.setTextColor(201, 54, 122);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(10.5);
-    doc.text(title, margin + 3.5, y + 1);
-    doc.setTextColor(61, 42, 63);
-    y += 11;
-  };
-  const kvRow = (lbl, val, bold = false) => {
-    ensure(7);
-    doc.setFont("helvetica", bold ? "bold" : "normal");
-    doc.setFontSize(9.5);
-    doc.text(String(lbl), margin + 2, y);
-    doc.setFont("helvetica", "bold");
-    doc.text(String(val), pageWidth - margin - 2, y, { align: "right" });
-    y += 6.2;
-  };
-
-  drawHeader();
-  secTitle("Ringkasan Laba Rugi");
-  kvRow(`Omzet Penjualan (${sum.salesCount}x)`, fmtRpRaw(sum.omzet), true);
-  kvRow("(-) Bahan Baku / HPP", fmtRpRaw(-sum.hpp));
-  kvRow("= Laba Kotor", fmtRpRaw(sum.labaKotor), true);
-  kvRow("(-) Biaya Operasional", fmtRpRaw(-sum.biayaOperasional));
-  kvRow(`= Laba Bersih (Margin ${sum.marginPct.toFixed(1)}%)`, fmtRpRaw(sum.labaBersih), true);
-  y += 3;
-
-  secTitle("Arus Kas & Saldo Kas Usaha");
-  kvRow("(+) Modal Masuk", fmtRpRaw(sum.modalMasuk));
-  kvRow("(-) Tarik Prive", fmtRpRaw(-sum.tarikPrive));
-  kvRow("= Arus Kas Bersih Bulan Ini", fmtRpRaw(sum.arusKasBulanIni), true);
-  kvRow("Total Saldo Kas Usaha Saat Ini", fmtRpRaw(sum.totalSaldoKas), true);
-  y += 3;
-
-  secTitle(`Daftar Transaksi Bisnis (${sum.monthItems.length})`);
-  if (!sum.monthItems.length) {
-    kvRow("Belum ada transaksi pada bulan ini.", "");
-  } else {
-    sum.monthItems
-      .slice()
-      .sort((a, b) => (b.tanggal + (b.jam || "")).localeCompare(a.tanggal + (a.jam || "")))
-      .forEach((t) => {
-        ensure(7);
-        const m = bizTypeMeta(t.jenis);
-        const sign = m.sign > 0 ? "+" : "-";
-        const desc = [t.kategori, t.deskripsi || t.pihak].filter(Boolean).join(" · ").slice(0, 44);
-        doc.setFont("helvetica", "normal");
-        doc.setFontSize(8.5);
-        doc.text(`${t.tanggal} · ${m.shortLabel} · ${desc}`, margin + 2, y);
-        doc.setFont("helvetica", "bold");
-        doc.text(`${sign} ${fmtRpRaw(t.jumlah)}`, pageWidth - margin - 2, y, { align: "right" });
-        y += 5.8;
-      });
-  }
-
-  doc.save(`laporan-bisnis-${sum.ym}.pdf`);
+  const resolved = { ...loadExportOpts(), ...(opts || {}), paletteId: state.palette };
+  window.CatalystExport.downloadBusinessPdf(sum, bizTypeMeta, resolved);
   toast("Laporan Bisnis PDF diunduh 📄");
 }
 
@@ -7830,53 +7795,53 @@ function downloadEnvelopesCsv() {
   toast("CSV Resepsi diunduh 📊");
 }
 
-function downloadEnvelopesPdf() {
-  const lib = window.jspdf;
-  if (!lib || !lib.jsPDF) return toast("Library PDF belum termuat. Coba lagi saat online.", "error");
+function downloadEnvelopesXlsx() {
   const isGift = state.envTab === "out";
-  const doc = new lib.jsPDF({ unit: "mm", format: "a4" });
   const rows = (isGift ? state.gifts : state.envelopes).slice().sort((a, b) => (b.tanggal + (b.jam || "")).localeCompare(a.tanggal + (a.jam || "")));
-  const total = rows.reduce((a, x) => a + x.amount, 0);
-  const m = 14;
-  const pw = doc.internal.pageSize.getWidth();
-  const ph = doc.internal.pageSize.getHeight();
-  let y = 44;
+  const total = rows.reduce((a, x) => a + Number(x.amount || 0), 0);
+  if (!window.CatalystExport) return downloadEnvelopesCsv();
+  const ok = window.CatalystExport.downloadMultiSheetXlsx(
+    isGift ? "catalyst-kasih-kado.xlsx" : "catalyst-amplop-resepsi.xlsx",
+    [
+      {
+        name: "Ringkasan",
+        rows: [
+          [isGift ? "CATALYST · REKAP KASIH KADO & KONDANGAN" : "CATALYST · REKAP AMPLOP MASUK RESEPSI"],
+          [],
+          [isGift ? "Total Acara" : "Total Pemberi", rows.length],
+          [isGift ? "Membalas Amplop" : "Sudah Dibalas", rows.filter((x) => (isGift ? x.isReply : x.replied)).length],
+          ["Total Nominal (Rp)", Math.round(total)],
+        ],
+      },
+      {
+        name: isGift ? "Kasih Kado" : "Amplop Masuk",
+        rows: isGift
+          ? [
+              ["No", "Nama Penerima", "Alamat", "Acara", "Nominal (Rp)", "Detail Kado", "Status", "Tanggal", "Catatan"],
+              ...rows.map((g, i) => [i + 1, g.recipientName, g.address, g.eventName, Math.round(g.amount || 0), g.giftDetail, g.isReply ? "Balas" : "Baru", g.tanggal, g.catatan]),
+            ]
+          : [
+              ["No", "Nama Tamu", "Alamat", "Nominal (Rp)", "Status Balas", "Tanggal", "Jam", "Catatan"],
+              ...rows.map((e, i) => [i + 1, e.personName, e.address, Math.round(e.amount || 0), e.replied ? "Sudah" : "Belum", e.tanggal, (e.jam || "").slice(0, 5), e.catatan]),
+            ],
+      },
+    ]
+  );
+  if (!ok) {
+    toast("Library Excel belum termuat, mengunduh CSV sebagai alternatif.", "info");
+    return downloadEnvelopesCsv();
+  }
+  toast("Rekap Resepsi Excel (.xlsx) diunduh 📗");
+}
 
-  const drawHead = () => {
-    doc.setFillColor(214, 63, 134);
-    doc.rect(0, 0, pw, 34, "F");
-    doc.setTextColor(255, 255, 255);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(17);
-    doc.text(isGift ? "Rekap Kasih Kado & Kondangan" : "Rekap Amplop Masuk Resepsi", m, 15);
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(10);
-    doc.text(`${rows.length} catatan · Total ${fmtRpRaw(total)}`, m, 23);
-    doc.text("Catalyst", pw - m, 15, { align: "right" });
-    doc.setTextColor(61, 42, 63);
-  };
-  drawHead();
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(9.5);
-  doc.text("No", m, y);
-  doc.text("Nama", m + 10, y);
-  doc.text("Alamat", m + 75, y);
-  doc.text("Nominal / Kado", pw - m, y, { align: "right" });
-  y += 6;
-  doc.setFont("helvetica", "normal");
-
-  rows.forEach((r, i) => {
-    if (y > ph - 18) { doc.addPage(); drawHead(); y = 44; }
-    const rep = isGift ? r.isReply : r.replied;
-    const nameTxt = (rep ? "✓ " : "") + (isGift ? r.recipientName : r.personName);
-    const valTxt = isGift && r.amount <= 0 ? (r.giftDetail || "Kado") : fmtRpRaw(r.amount);
-    doc.text(String(i + 1) + ".", m, y);
-    doc.text(String(nameTxt || "").slice(0, 30), m + 10, y);
-    doc.text(String(r.address || "-").slice(0, 32), m + 75, y);
-    doc.text(valTxt, pw - m, y, { align: "right" });
-    y += 6.5;
-  });
-  doc.save(isGift ? "catalyst-kasih-kado.pdf" : "catalyst-amplop-resepsi.pdf");
+function downloadEnvelopesPdf(opts) {
+  if (!window.CatalystExport || !window.jspdf || !window.jspdf.jsPDF) {
+    return toast("Library PDF belum termuat. Coba lagi saat online.", "error");
+  }
+  const isGift = state.envTab === "out";
+  const rows = (isGift ? state.gifts : state.envelopes).slice().sort((a, b) => (b.tanggal + (b.jam || "")).localeCompare(a.tanggal + (a.jam || "")));
+  const resolved = { ...loadExportOpts(), ...(opts || {}), paletteId: state.palette };
+  window.CatalystExport.downloadReceptionPdf({ isGift, rows }, resolved);
   toast("PDF Resepsi diunduh 📄");
 }
 
@@ -8141,6 +8106,7 @@ function renderSettings() {
         <div class="set-text"><div class="set-title">Laporan ${esc(monthLabel(state.month))}</div><div class="set-sub">Ekspor ringkasan transaksi bulan ini.</div></div>
         <div class="set-actions">
           <button class="btn btn-soft btn-sm" type="button" data-download="pdf">PDF</button>
+          <button class="btn btn-soft btn-sm" type="button" data-download="xlsx">Excel</button>
           <button class="btn btn-soft btn-sm" type="button" data-download="csv">CSV</button>
         </div>
       </div>
@@ -10300,155 +10266,208 @@ function downloadBlob(filename, content, type) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function loadExportOpts() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LS_EXPORT_OPTS) || "{}");
+    return { inkSaver: !!raw.inkSaver, summaryOnly: !!raw.summaryOnly };
+  } catch {
+    return { inkSaver: false, summaryOnly: false };
+  }
+}
+
+function saveExportOpts(opts) {
+  try {
+    localStorage.setItem(LS_EXPORT_OPTS, JSON.stringify({ inkSaver: !!opts.inkSaver, summaryOnly: !!opts.summaryOnly }));
+  } catch { /* abaikan */ }
+}
+
+function openExportOptionsSheet(mode) {
+  const opts = loadExportOpts();
+  const meta = mode === "business"
+    ? { title: `Ekspor Laporan Bisnis ${monthLabel(state.bizMonth)}`, sub: "PDF Private Banking (Laba Rugi), Excel Multi-Sheet (.xlsx), atau CSV Standar" }
+    : mode === "reception"
+      ? { title: state.envTab === "out" ? "Ekspor Rekap Kasih Kado" : "Ekspor Rekap Amplop Masuk", sub: "PDF Buku Tamu siap cetak, Excel (.xlsx), atau CSV" }
+      : { title: `Ekspor Laporan ${monthLabel(state.month)}`, sub: "PDF Private Banking (A4), Excel Multi-Sheet (.xlsx), atau CSV Standar" };
+
+  const html = `
+    <p style="margin:0 0 12px;font-size:13px;color:var(--muted)">${esc(meta.sub)}</p>
+    <div style="border:1px solid var(--border);border-radius:14px;padding:10px 14px;background:var(--surface-soft,var(--card));margin-bottom:14px;display:flex;flex-direction:column;gap:10px">
+      <label class="switch-row" style="cursor:pointer;margin:0;padding:0;border:none;background:none">
+        <div class="switch-text">
+          <div class="switch-title">Mode Hemat Tinta (Hitam Putih)</div>
+          <div class="switch-sub">Matikan untuk mengikuti tema warna aktif (${esc(resolvedPaletteMeta().label)}).</div>
+        </div>
+        <input type="checkbox" id="expInkSaver" ${opts.inkSaver ? "checked" : ""} style="width:18px;height:18px" />
+      </label>
+      <label class="switch-row" style="cursor:pointer;margin:0;padding:8px 0 0;border-top:1px solid var(--border);background:none">
+        <div class="switch-text">
+          <div class="switch-title">Ringkasan 1 Halaman Saja</div>
+          <div class="switch-sub">Hanya KPI &amp; ringkasan tanpa daftar rincian transaksi.</div>
+        </div>
+        <input type="checkbox" id="expSummaryOnly" ${opts.summaryOnly ? "checked" : ""} style="width:18px;height:18px" />
+      </label>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <button type="button" class="btn btn-primary btn-block" id="expBtnPdf">📄 Unduh Laporan PDF Resmi (A4)</button>
+      <button type="button" class="btn btn-soft btn-block" id="expBtnXlsx">📗 Unduh Excel Multi-Sheet (.xlsx)</button>
+      <button type="button" class="btn btn-ghost btn-block" id="expBtnCsv">📊 Unduh CSV Standar (UTF-8)</button>
+    </div>`;
+
+  openSheet(meta.title, html, (body) => {
+    const readOpts = () => {
+      const next = {
+        inkSaver: !!body.querySelector("#expInkSaver")?.checked,
+        summaryOnly: !!body.querySelector("#expSummaryOnly")?.checked,
+      };
+      saveExportOpts(next);
+      return next;
+    };
+    body.querySelector("#expBtnPdf").addEventListener("click", () => {
+      const chosen = readOpts();
+      closeSheet();
+      if (mode === "business") downloadBusinessPdf(chosen);
+      else if (mode === "reception") downloadEnvelopesPdf(chosen);
+      else downloadSettlementPdf(chosen);
+    });
+    body.querySelector("#expBtnXlsx").addEventListener("click", () => {
+      closeSheet();
+      if (mode === "business") downloadBusinessXlsx();
+      else if (mode === "reception") downloadEnvelopesXlsx();
+      else downloadSettlementXlsx();
+    });
+    body.querySelector("#expBtnCsv").addEventListener("click", () => {
+      closeSheet();
+      if (mode === "business") downloadBusinessCsv();
+      else if (mode === "reception") downloadEnvelopesCsv();
+      else downloadSettlementCsv();
+    });
+  });
+}
+
 function downloadSettlementCsv() {
   const sum = settlementSummary();
+  const savingsPct = sum.income > 0 ? ((sum.net / sum.income) * 100).toFixed(1) : "0.0";
   const lines = [
-    ["Laporan Bulanan", monthLabel(state.month)],
-    ["Total Aset", fmtRpRaw(sum.balance)],
-    ["Pemasukan", fmtRpRaw(sum.income)],
-    ["Pengeluaran", fmtRpRaw(sum.expense)],
-    ["Selisih", fmtRpRaw(sum.net)],
+    ["CATALYST · LAPORAN KEUANGAN BULANAN", monthLabel(state.month)],
+    ["Total Aset", Math.round(sum.balance)],
+    ["Total Pemasukan", Math.round(sum.income)],
+    ["Total Pengeluaran", Math.round(sum.expense)],
+    ["Surplus / Selisih", Math.round(sum.net)],
+    ["Rasio Tabungan (%)", `${savingsPct}%`],
     ["Total Transaksi", sum.rows.length],
     [],
-    ["Saldo per Akun"],
-    ...sum.accountBalances.map(([name, val]) => [name, fmtRpRaw(val)]),
+    ["RINGKASAN SALDO DOMPET"],
+    ["Dompet", "Saldo"],
+    ...sum.accountBalances.map(([name, val]) => [name, Math.round(val)]),
     [],
-    ["Tanggal", "Jam", "Tipe", "Kategori", "Akun", "Merchant", "Deskripsi", "Jumlah"],
-    ...sum.rows.map((t) => [t.tanggal, (t.jam || "").slice(0, 5), t.tipe, t.kategori, t.akun, t.merchant, t.deskripsi, Math.round(t.jumlah || 0)]),
+    ["KOMPOSISI KATEGORI PENGELUARAN"],
+    ["Kategori", "Jumlah"],
+    ...sum.categoryExpense.map(([name, val]) => [name, Math.round(val)]),
+    [],
+    ["DAFTAR TRANSAKSI"],
+    ["Tanggal", "Jam", "Tipe", "Kategori", "Dompet", "Merchant", "Catatan", "Pemasukan", "Pengeluaran"],
+    ...sum.rows.map((t) => [
+      t.tanggal,
+      (t.jam || "").slice(0, 5),
+      t.tipe,
+      t.kategori,
+      t.akun,
+      t.merchant,
+      t.deskripsi,
+      isIncome(t) ? Math.round(t.jumlah || 0) : "",
+      isExpense(t) ? Math.round(t.jumlah || 0) : "",
+    ]),
   ];
   const csv = lines.map((row) => row.map(csvCell).join(";")).join("\n");
-  downloadBlob(`laporan-${state.month}.csv`, "\ufeff" + csv, "text/csv;charset=utf-8");
+  downloadBlob(`catalyst-laporan-${state.month}.csv`, "\ufeff" + csv, "text/csv;charset=utf-8");
   toast("CSV diunduh 📊");
 }
 
-function downloadSettlementPdf() {
-  const lib = window.jspdf;
-  if (!lib || !lib.jsPDF) {
+function downloadSettlementXlsx() {
+  const sum = settlementSummary();
+  const savingsPct = sum.income > 0 ? ((sum.net / sum.income) * 100).toFixed(1) : "0.0";
+  if (!window.CatalystExport) return downloadSettlementCsv();
+  const totalExp = Math.max(1, sum.expense || 0);
+  const deltaMap = Object.fromEntries(sum.accountDelta || []);
+  const ok = window.CatalystExport.downloadMultiSheetXlsx(`catalyst-laporan-${state.month}.xlsx`, [
+    {
+      name: "Ringkasan",
+      rows: [
+        ["CATALYST · LAPORAN KEUANGAN BULANAN", monthLabel(state.month)],
+        [],
+        ["Metrik Utama", "Nilai (Rp)", "Keterangan"],
+        ["Total Aset", Math.round(sum.balance), "Akumulasi semua dompet"],
+        ["Total Pemasukan", Math.round(sum.income), "Pemasukan tercatat"],
+        ["Total Pengeluaran", Math.round(sum.expense), "Pengeluaran tercatat"],
+        ["Surplus / Selisih", Math.round(sum.net), "Pemasukan - Pengeluaran"],
+        ["Rasio Tabungan", `${savingsPct}%`, Number(savingsPct) >= 20 ? "Sehat (>= 20%)" : "Di bawah 20%"],
+        ["Total Transaksi", sum.rows.length, `Periode ${monthLabel(state.month)}`],
+      ],
+    },
+    {
+      name: "Transaksi",
+      rows: [
+        ["Tanggal", "Jam", "Tipe", "Kategori", "Dompet", "Merchant", "Catatan", "Pemasukan", "Pengeluaran"],
+        ...sum.rows.map((t) => [
+          t.tanggal,
+          (t.jam || "").slice(0, 5),
+          t.tipe,
+          t.kategori,
+          t.akun,
+          t.merchant,
+          t.deskripsi,
+          isIncome(t) ? Math.round(t.jumlah || 0) : "",
+          isExpense(t) ? Math.round(t.jumlah || 0) : "",
+        ]),
+      ],
+    },
+    {
+      name: "Kategori",
+      rows: [
+        ["Kategori Pengeluaran", "Total (Rp)", "Porsi (%)"],
+        ...sum.categoryExpense.map(([name, val]) => [name, Math.round(val), `${Math.round((val / totalExp) * 100)}%`]),
+      ],
+    },
+    {
+      name: "Dompet",
+      rows: [
+        ["Dompet / Akun", "Saldo Akhir (Rp)", "Mutasi Bulan Ini (Rp)"],
+        ...sum.accountBalances.map(([name, bal]) => [name, Math.round(bal), Math.round(deltaMap[name] || 0)]),
+      ],
+    },
+  ]);
+  if (!ok) {
+    toast("Library Excel belum termuat, mengunduh CSV sebagai alternatif.", "info");
+    return downloadSettlementCsv();
+  }
+  toast("Laporan Excel (.xlsx) diunduh 📗");
+}
+
+function downloadSettlementPdf(opts) {
+  if (!window.CatalystExport || !window.jspdf || !window.jspdf.jsPDF) {
     toast("Library PDF belum termuat. Coba lagi saat online.", "error");
     return;
   }
-  const doc = new lib.jsPDF({ unit: "mm", format: "a4" });
   const sum = settlementSummary();
-  const margin = 14;
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const pageHeight = doc.internal.pageSize.getHeight();
-  let y = 44;
-
-  const drawMotif = () => {
-    doc.setFillColor(255, 247, 250);
-    doc.rect(0, 0, pageWidth, pageHeight, "F");
-    doc.setFillColor(214, 63, 134);
-    doc.rect(0, 0, pageWidth, 34, "F");
-    doc.setFillColor(160, 79, 214);
-    doc.circle(pageWidth - 10, -8, 38, "F");
-    doc.setFillColor(111, 91, 234);
-    doc.circle(pageWidth - 42, 24, 16, "F");
-    doc.setFillColor(255, 224, 138);
-    doc.circle(pageWidth - 70, 9, 1.6, "F");
-    doc.setTextColor(255, 255, 255);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(17);
-    doc.text("Laporan Bulanan", margin, 15);
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(10);
-    doc.text(monthLabel(state.month), margin, 23);
-    doc.text("Catalyst", pageWidth - margin, 15, { align: "right" });
-    doc.text(new Date().toLocaleDateString("id-ID"), pageWidth - margin, 23, { align: "right" });
-    doc.setTextColor(61, 42, 63);
-  };
-  const addPage = () => { doc.addPage(); drawMotif(); y = 44; };
-  const ensureSpace = (h) => { if (y + h > pageHeight - 16) addPage(); };
-  const addLine = (text, size = 10) => {
-    ensureSpace(8);
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(size);
-    doc.setTextColor(61, 42, 63);
-    doc.text(String(text), margin, y);
-    y += 6;
-  };
-  const sectionTitle = (title) => {
-    ensureSpace(13);
-    y += 2;
-    doc.setFillColor(255, 227, 240);
-    doc.roundedRect(margin, y - 5, pageWidth - margin * 2, 10, 3, 3, "F");
-    doc.setTextColor(201, 54, 122);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(11);
-    doc.text(title, margin + 4, y + 1.5);
-    doc.setTextColor(61, 42, 63);
-    y += 13;
-  };
-  const summaryCard = (x, yPos, label, value, color) => {
-    doc.setFillColor(255, 255, 255);
-    doc.setDrawColor(240, 220, 231);
-    doc.roundedRect(x, yPos, 88, 24, 4, 4, "FD");
-    doc.setFillColor(color[0], color[1], color[2]);
-    doc.roundedRect(x, yPos, 3, 24, 2, 2, "F");
-    doc.setTextColor(122, 92, 114);
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(8);
-    doc.text(label, x + 8, yPos + 8);
-    doc.setTextColor(61, 42, 63);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(11);
-    doc.text(value, x + 8, yPos + 17);
-  };
-  const addKeyValueRows = (rows, emptyText) => {
-    if (rows.length === 0) { addLine(emptyText, 9); return; }
-    rows.forEach(([name, val]) => {
-      ensureSpace(7);
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(9);
-      doc.setTextColor(61, 42, 63);
-      doc.text(String(name), margin + 2, y);
-      doc.setFont("helvetica", "bold");
-      doc.text(fmtRpRaw(val), pageWidth - margin - 2, y, { align: "right" });
-      y += 6;
-    });
-  };
-
-  drawMotif();
-  ensureSpace(55);
-  summaryCard(margin, y, "Total Aset", fmtRpRaw(sum.balance), [201, 54, 122]);
-  summaryCard(margin + 94, y, "Pemasukan", fmtRpRaw(sum.income), [16, 185, 129]);
-  y += 30;
-  summaryCard(margin, y, "Pengeluaran", fmtRpRaw(sum.expense), [244, 63, 94]);
-  summaryCard(margin + 94, y, "Selisih", fmtRpRaw(sum.net), [142, 91, 216]);
-  y += 32;
-
-  sectionTitle("Saldo per Akun");
-  addKeyValueRows(sum.accountBalances, "Tidak ada saldo akun.");
-  sectionTitle("Mutasi Akun Bulan Ini");
-  addKeyValueRows(sum.accountDelta, "Tidak ada mutasi.");
-  sectionTitle("Pengeluaran per Kategori");
-  addKeyValueRows(sum.categoryExpense.slice(0, 12), "Tidak ada pengeluaran.");
-
-  sectionTitle(`Daftar Transaksi (${sum.rows.length})`);
-  sum.rows.forEach((t, idx) => {
-    ensureSpace(13);
-    const sign = isIncome(t) ? "+" : isExpense(t) ? "-" : "";
-    const left = `${t.tanggal} ${(t.jam || "").slice(0, 5)}  ${t.tipe}  ${t.kategori}  ${t.akun}`;
-    const merchant = t.merchant || t.deskripsi || "-";
-    if (idx % 2 === 0) {
-      doc.setFillColor(255, 255, 255);
-      doc.roundedRect(margin, y - 4, pageWidth - margin * 2, 10, 2, 2, "F");
-    }
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(8);
-    doc.setTextColor(61, 42, 63);
-    doc.text(doc.splitTextToSize(left, 118), margin, y);
-    doc.setTextColor(122, 92, 114);
-    doc.text(doc.splitTextToSize(merchant, 70), margin, y + 4);
-    doc.setFont("helvetica", "bold");
-    if (isIncome(t)) doc.setTextColor(5, 150, 105);
-    else if (isExpense(t)) doc.setTextColor(190, 18, 60);
-    else doc.setTextColor(122, 92, 114);
-    doc.text(`${sign} ${fmtRpRaw(t.jumlah || 0)}`, pageWidth - margin, y, { align: "right" });
-    doc.setTextColor(61, 42, 63);
-    y += 11;
-  });
-  doc.save(`laporan-${state.month}.pdf`);
-  toast("PDF diunduh 📄");
+  const days = Math.max(1, new Date(Number(state.month.slice(0, 4)), Number(state.month.slice(5, 7)), 0).getDate());
+  const resolved = { ...loadExportOpts(), ...(opts || {}), paletteId: state.palette };
+  window.CatalystExport.downloadPersonalPdf(
+    {
+      ym: state.month,
+      monthLabel: monthLabel(state.month),
+      balance: sum.balance,
+      income: sum.income,
+      expense: sum.expense,
+      net: sum.net,
+      avgDaily: sum.expense / days,
+      accountBalances: sum.accountBalances,
+      accountDelta: sum.accountDelta,
+      categoryExpense: sum.categoryExpense,
+      rows: sum.rows,
+    },
+    resolved
+  );
+  toast("Laporan PDF Private Banking diunduh 📄");
 }
 
 // ---------------- Tema ----------------
@@ -11692,7 +11711,11 @@ function bindEvents() {
     if (d.bizMonth) { state.bizMonth = addMonths(state.bizMonth, Number(d.bizMonth)); return renderBusiness(); }
     if (d.bizFilter) { state.bizFilterType = d.bizFilter; return renderBusiness(); }
     if (d.bizTx) return openBusinessTxDetail(d.bizTx);
-    if (d.bizExport) return d.bizExport === "pdf" ? downloadBusinessPdf() : downloadBusinessCsv();
+    if (d.bizExport) {
+      if (d.bizExport === "pdf") return openExportOptionsSheet("business");
+      if (d.bizExport === "xlsx") return downloadBusinessXlsx();
+      return downloadBusinessCsv();
+    }
     if (d.modePill) {
       const next = d.modePill === "business";
       if (state.businessMode !== next) {
@@ -11726,7 +11749,11 @@ function bindEvents() {
     if (d.cryptoAddCoin) return openCryptoForm(null, d.cryptoAddCoin);
     if (d.envId) { const env = state.envelopes.find((x) => x.id === d.envId); return env && openEnvelopeDetail(env); }
     if (d.giftId) { const g = state.gifts.find((x) => x.id === d.giftId); return g && openGiftDetail(g); }
-    if (d.envExport) return d.envExport === "pdf" ? downloadEnvelopesPdf() : downloadEnvelopesCsv();
+    if (d.envExport) {
+      if (d.envExport === "pdf") return openExportOptionsSheet("reception");
+      if (d.envExport === "xlsx") return downloadEnvelopesXlsx();
+      return downloadEnvelopesCsv();
+    }
     if (d.openWallet !== undefined) {
       const vMap = vaultMetaByBank();
       if (d.openWallet && vMap[String(d.openWallet).toLowerCase()]) {
@@ -11757,7 +11784,9 @@ function bindEvents() {
     if (d.recurring) { const r = state.recurring.find((x) => x.id === d.recurring); return r && openRecurringForm(r); }
     if (d.download) {
       document.getElementById("downloadMenu").classList.add("hidden");
-      return d.download === "pdf" ? downloadSettlementPdf() : downloadSettlementCsv();
+      if (d.download === "pdf") return openExportOptionsSheet("personal");
+      if (d.download === "xlsx") return downloadSettlementXlsx();
+      return downloadSettlementCsv();
     }
     if (d.themePick) return setTheme(d.themePick);
     if (d.palettePick) return setPalette(d.palettePick);
