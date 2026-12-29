@@ -11,8 +11,8 @@
  */
 "use strict";
 
-const APP_VERSION = "3.9.10";
-const APK_FILENAME = "Catalyst-v3.9.10-release.apk";
+const APP_VERSION = "3.9.11";
+const APK_FILENAME = "Catalyst-v3.9.11-release.apk";
 const APK_SIZE_LABEL = "~37,5 MB";
 function apkDownloadUrl() {
   return (typeof window !== "undefined" && window.CATALYST_APK_URL && String(window.CATALYST_APK_URL).trim())
@@ -9022,6 +9022,153 @@ function parseSpokenAmountWeb(lower) {
   return 0;
 }
 
+const VOICE_SEMANTIC_CLUSTERS_WEB = [
+  { hints: ["kopi", "ngopi", "coffee", "kafe", "cafe", "minuman", "boba", "teh"], kw: ["kopi", "ngopi", "coffee", "latte", "americano", "espresso", "cappuccino", "matcha", "kenangan", "janji jiwa", "fore", "starbucks", "tuku", "mixue", "chatime", "boba", "es teh", "kafe", "cafe", "warkop"] },
+  { hints: ["kucing", "anabul", "pet", "hewan", "anjing", "peliharaan"], kw: ["kucing", "anabul", "whiskas", "royal canin", "pasir kucing", "petshop", "pet shop", "grooming", "dokter hewan", "vet", "pakan", "wet food", "dry food", "anjing"] },
+  { hints: ["skincare", "kosmetik", "kecantikan", "beauty", "perawatan", "salon", "barber"], kw: ["skincare", "skinker", "sunscreen", "serum", "toner", "moisturizer", "facial wash", "sabun muka", "kosmetik", "makeup", "make up", "lipstik", "bedak", "salon", "potong rambut", "barber", "parfum", "sociolla"] },
+  { hints: ["sedekah", "infak", "infaq", "zakat", "donasi", "amal", "sosial"], kw: ["sedekah", "shodaqoh", "infak", "infaq", "zakat", "donasi", "amal", "kotak amal", "masjid", "jumat berkah", "yatim", "sumbangan", "kitabisa"] },
+  { hints: ["rokok", "vape", "tembakau", "udud"], kw: ["rokok", "udud", "sampoerna", "surya", "gudang garam", "marlboro", "djarum", "vape", "liquid", "coil", "cartridge", "pod", "foom"] },
+  { hints: ["olahraga", "gym", "fitness", "sport", "lari", "futsal", "badminton", "padel"], kw: ["gym", "fitness", "olahraga", "futsal", "badminton", "bulutangkis", "padel", "tenis", "renang", "lari", "sepeda", "sewa lapangan", "whey", "protein"] },
+  { hints: ["anak", "bayi", "balita", "susu", "sekolah", "pendidikan", "kuliah", "kursus"], kw: ["popok", "pampers", "diapers", "susu formula", "susu anak", "mainan", "uang saku", "jajan anak", "spp", "uang sekolah", "les", "kursus", "bimbel", "ukt", "kuliah"] },
+  { hints: ["motor", "mobil", "kendaraan", "servis", "bengkel", "bensin", "bbm", "parkir"], kw: ["oli", "ganti oli", "servis", "service", "bengkel", "cuci motor", "cuci mobil", "tambal ban", "pertamax", "pertalite", "pertamina", "shell", "bensin", "bbm", "spbu", "tol", "parkir"] },
+  { hints: ["orang tua", "ortu", "keluarga", "mama", "ibu", "ayah", "bapak", "istri", "suami", "pasangan", "pacar", "kencan", "dating"], kw: ["orang tua", "ortu", "mama", "ibu", "bapak", "ayah", "keluarga", "kiriman rumah", "istri", "suami", "pasangan", "pacar", "ngedate", "kencan", "anniversary"] },
+  { hints: ["laundry", "londri", "cuci", "rumah", "kos", "kost", "kontrakan", "sewa"], kw: ["laundry", "londri", "cuci baju", "setrika", "bayar kos", "bayar kost", "uang kos", "kontrakan", "sewa kamar", "galon", "aqua", "gas elpiji", "lpg", "token listrik"] },
+  { hints: ["hobi", "game", "gaming", "topup", "top up", "buku", "koleksi", "musik"], kw: ["top up", "topup", "diamond", "mobile legends", "mlbb", "valorant", "steam", "genshin", "komik", "novel", "gramedia", "konser", "gitar"] },
+  { hints: ["nikah", "wedding", "resepsi", "kondangan", "kado", "hadiah"], kw: ["kondangan", "amplop", "kado", "hadiah", "nikah", "wedding", "seserahan", "resepsi", "ulang tahun", "ultah"] },
+  { hints: ["bisnis", "usaha", "jualan", "modal", "stok", "bahan", "kerja", "kantor"], kw: ["modal usaha", "stok barang", "bahan baku", "packing", "lakban", "kardus", "ongkir", "iklan", "ads", "kantor", "print", "fotokopi", "atk"] },
+  { hints: ["jajan", "cemilan", "camilan", "snack", "martabak", "eskrim", "es krim"], kw: ["jajan", "cemilan", "camilan", "snack", "martabak", "seblak", "cilok", "batagor", "gorengan", "eskrim", "es krim", "donat", "kue", "roti", "bakery"] },
+];
+const VOICE_STOP_WORDS_WEB = new Set(["dan", "atau", "yang", "untuk", "buat", "dari", "ke", "di", "pakai", "pake", "lewat", "via", "beli", "bayar", "uang", "biaya", "dana", "masuk", "keluar", "transaksi", "kategori", "tadi", "kemarin", "hari", "ini", "barusan", "ribu", "juta", "rupiah", "rp"]);
+
+function normVoiceTxtWeb(s) {
+  return String(s || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+}
+function escapeReWeb(s) {
+  return String(s || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+function levAtMost1Web(a, b) {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0, j = 0, edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; }
+    else {
+      if (++edits > 1) return false;
+      if (a.length > b.length) i++;
+      else if (b.length > a.length) j++;
+      else { i++; j++; }
+    }
+  }
+  if (i < a.length || j < b.length) edits++;
+  return edits <= 1;
+}
+function matchVoiceByNameListWeb(cueNorm, names) {
+  if (!cueNorm) return null;
+  const cueTokens = cueNorm.split(" ").filter(Boolean);
+  const sorted = names.map((n) => String(n || "").trim()).filter(Boolean).sort((a, b) => b.length - a.length);
+  for (const cand of sorted) {
+    const nc = normVoiceTxtWeb(cand);
+    if (cueNorm === nc || cueNorm.startsWith(nc + " ") || cueNorm.includes(" " + nc + " ") || cueNorm.endsWith(" " + nc)) return cand;
+  }
+  for (const cand of sorted) {
+    const nc = normVoiceTxtWeb(cand);
+    const cToks = nc.split(" ").filter((t) => t.length >= 3 && !VOICE_STOP_WORDS_WEB.has(t));
+    if (cToks.length && cToks.some((ct) => cueTokens.some((t) => t === ct || (ct.length >= 5 && levAtMost1Web(t, ct))))) return cand;
+  }
+  return null;
+}
+function scoreCustomCategoryWeb(normSpeech, customCats, minScore = 45) {
+  if (!normSpeech || !customCats.length) return null;
+  const speechTokens = normSpeech.split(" ").filter(Boolean);
+  let bestName = null, bestScore = 0;
+  for (const c of customCats) {
+    const cleanName = String(c.name || "").trim();
+    const normName = normVoiceTxtWeb(cleanName);
+    if (!normName) continue;
+    let score = 0;
+    if (new RegExp(`(?:^|\\s)${escapeReWeb(normName)}(?:\\s|$)`).test(normSpeech)) score = Math.max(score, 100 + normName.length);
+    const nameTokens = normName.split(" ").filter((t) => t.length >= 2 && !VOICE_STOP_WORDS_WEB.has(t));
+    if (nameTokens.length) {
+      let matched = 0, fuzzy = 0;
+      for (const nt of nameTokens) {
+        if (speechTokens.some((t) => t === nt || (nt.length >= 4 && (t.startsWith(nt) || nt.startsWith(t))))) matched++;
+        else if (nt.length >= 5 && speechTokens.some((t) => levAtMost1Web(t, nt))) fuzzy++;
+      }
+      if (matched === nameTokens.length) score = Math.max(score, 90 + nameTokens.length * 5);
+      else if (matched > 0) score = Math.max(score, Math.round(60 * (matched / nameTokens.length)) + matched * 8);
+      else if (fuzzy > 0) score = Math.max(score, 52 + fuzzy * 6);
+    }
+    for (const cl of VOICE_SEMANTIC_CLUSTERS_WEB) {
+      if (cl.hints.some((h) => normName === h || normName.includes(h) || nameTokens.includes(h))) {
+        const hits = cl.kw.filter((kw) => new RegExp(`(?:^|\\s)${escapeReWeb(kw)}(?:\\s|$)`).test(normSpeech)).length;
+        if (hits > 0) score = Math.max(score, 68 + hits * 10);
+      }
+    }
+    if (score > bestScore) { bestScore = score; bestName = cleanName; }
+  }
+  return bestScore >= minScore ? bestName : null;
+}
+function matchVoiceCategoryWeb(rawText, isIncome) {
+  const customCats = loadCustomCategories();
+  const allNames = allCategoryNamesWeb();
+  const norm = normVoiceTxtWeb(rawText);
+  const cueMatch = /(?:masuk\s+kategori|kategori|pos\s+anggaran|pos)\s+([a-z0-9][a-z0-9\s&-]{1,28})/i.exec(norm);
+  if (cueMatch) {
+    const byCustom = matchVoiceByNameListWeb(cueMatch[1].trim(), customCats.map((c) => c.name));
+    if (byCustom) return byCustom;
+    const byAll = matchVoiceByNameListWeb(cueMatch[1].trim(), allNames);
+    if (byAll) return byAll;
+  }
+  const customHit = scoreCustomCategoryWeb(norm, customCats, 45);
+  if (customHit) return customHit;
+  const catRules = [
+    ["Gaji", /\b(gaji|payroll|honor|upah)\b/],
+    ["Bonus", /\b(bonus|thr|insentif|cashback|hadiah|dividen|komisi)\b/],
+    ["Investasi", /\b(saham|reksadana|reksa dana|bibit|pluang|emas|crypto|bitcoin|deposito|investasi|nabung)\b/],
+    ["Transfer", /\b(transfer|tf|kirim uang|top up|topup)\b/],
+    ["Transportasi", /\b(bensin|bbm|pertamax|pertalite|pertamina|shell|spbu|parkir|tol|ojek|gojek|grab|maxim|kereta|krl|mrt|bus|transport|bengkel|servis|oli)\b/],
+    ["Tagihan", /\b(listrik|pln|token|air|pdam|wifi|indihome|biznet|internet|pulsa|paket data|kuota|bpjs|tagihan|cicilan|kredivo|paylater|kos|kost|kontrakan)\b/],
+    ["Kesehatan", /\b(obat|apotek|dokter|klinik|rumah sakit|rs|halodoc|vitamin|sehat)\b/],
+    ["Hiburan", /\b(nonton|bioskop|xxi|cgv|netflix|spotify|game|hiburan|tiket|konser|hotel|liburan)\b/],
+    ["Belanja", /\b(belanja|indomaret|alfamart|supermarket|tokopedia|shopee|lazada|baju|sepatu|toko)\b/],
+    ["Makanan", /\b(makan|sarapan|kopi|ngopi|resto|cafe|kafe|warung|warteg|nasi|mie|ayam|bakso|minum|jajan|snack|kfc|mcd|mixue|gofood|grabfood|shopeefood)\b/],
+  ];
+  const matchedCat = catRules.find(([, re]) => re.test(norm));
+  return matchedCat ? matchedCat[0] : (isIncome ? "Gaji" : "Lainnya");
+}
+function reconcileAiVoiceCategoryWeb(aiCategory, spokenText, isIncome) {
+  const customCats = loadCustomCategories();
+  const allNames = allCategoryNamesWeb();
+  const rawAi = String(aiCategory || "").trim();
+  const exactAll = allNames.find((c) => sameText(c, rawAi));
+  const norm = normVoiceTxtWeb(spokenText);
+  const cueMatch = /(?:masuk\s+kategori|kategori|pos\s+anggaran|pos)\s+([a-z0-9][a-z0-9\s&-]{1,28})/i.exec(norm);
+  if (cueMatch) {
+    const byCustom = matchVoiceByNameListWeb(cueMatch[1].trim(), customCats.map((c) => c.name));
+    if (byCustom) return byCustom;
+    const byAll = matchVoiceByNameListWeb(cueMatch[1].trim(), allNames);
+    if (byAll) return byAll;
+  }
+  if (exactAll && customCats.some((c) => sameText(c.name, exactAll))) return exactAll;
+  const strongCustom = scoreCustomCategoryWeb(norm, customCats, 60);
+  if (strongCustom && (!exactAll || /^(lainnya|makanan|belanja)$/i.test(exactAll))) return strongCustom;
+  if (rawAi && !exactAll) {
+    const nearCustom = matchVoiceByNameListWeb(normVoiceTxtWeb(rawAi), customCats.map((c) => c.name));
+    if (nearCustom) return nearCustom;
+  }
+  if (exactAll && !sameText(exactAll, "Lainnya")) return exactAll;
+  return matchVoiceCategoryWeb(spokenText, isIncome);
+}
+function buildGeminiVoiceCategoryRuleWeb() {
+  const allNames = allCategoryNamesWeb();
+  const customNames = loadCustomCategories().map((c) => c.name).filter(Boolean);
+  if (!customNames.length) return `- Kategori WAJIB salah satu dari: ${allNames.join(", ")}.`;
+  return [
+    `- Kategori WAJIB persis salah satu dari daftar ini: ${allNames.join(", ")}.`,
+    `- PRIORITAS KATEGORI KUSTOM PENGGUNA: Pengguna memiliki kategori kustom: ${customNames.join(", ")}. Jika ucapan menyebut nama kategori kustom tersebut ATAU barang/aktivitas/merchant yang erat kaitannya dengannya, WAJIB pilih kategori kustom tersebut dibanding kategori umum (Makanan/Belanja/Lainnya).`,
+  ].join("\n");
+}
+
 function parseVoiceCommandWeb(raw) {
   const text = String(raw || "").trim();
   const lower = text.toLowerCase();
@@ -9030,22 +9177,14 @@ function parseVoiceCommandWeb(raw) {
   const tipe = isInc ? "Pemasukan" : "Pengeluaran";
   const tanggal = lower.includes("kemarin") ? addDaysIso(todayIso(), -1) : todayIso();
   const akun = matchWalletWeb(text) || "Tunai";
-  const catRules = [
-    ["Makanan", /(makan|kopi|resto|cafe|warung|nasi|mie|ayam|bakso|minum|gofood|grabfood|shopeefood)/],
-    ["Transportasi", /(bensin|bbm|parkir|tol|ojek|gojek|grab|kereta|bus|transport)/],
-    ["Tagihan", /(listrik|pln|air|pdam|wifi|internet|pulsa|paket data|bpjs|tagihan|cicilan)/],
-    ["Belanja", /(belanja|indomaret|alfamart|supermarket|tokopedia|shopee|toko)/],
-    ["Kesehatan", /(obat|apotek|dokter|klinik|rumah sakit|sehat)/],
-    ["Hiburan", /(nonton|bioskop|netflix|spotify|game|hiburan|tiket)/],
-    ["Gaji", /\bgaji\b/],
-    ["Bonus", /(bonus|thr|insentif|cashback|hadiah)/],
-  ];
-  const matchedCat = catRules.find(([, re]) => re.test(lower));
-  const kategori = matchedCat ? matchedCat[0] : (isInc ? "Gaji" : "Lainnya");
-  const cleanMerchant = text
+  const kategori = matchVoiceCategoryWeb(text, isInc);
+  const cueStripped = text
+    .replace(new RegExp(`\\b(?:masuk\\s+kategori|kategori|pos\\s+anggaran|pos)\\s+${escapeReWeb(kategori)}\\b`, "gi"), " ")
+    .replace(/\b(?:masuk\s+kategori|kategori|pos\s+anggaran)\b/gi, " ");
+  const cleanMerchant = cueStripped
     .replace(/\b(tadi|kemarin|hari ini|barusan|beli|bayar|jajan|terima|dapat|masuk|pakai|pake|via|lewat|menggunakan|dari|ke|uang|saldo|rp)\b/gi, " ")
     .replace(/\d+(?:[.,]\d+)?\s*(?:rb|ribu|k|jt|juta)?/gi, " ")
-    .replace(/\b(dana|gopay|ovo|shopeepay|bca|mandiri|bri|bni|tunai|cash|kartu kredit)\b/gi, " ")
+    .replace(/\b(dana|gopay|ovo|shopeepay|bca|mandiri|bri|bni|seabank|bank jago|jago|krom bank|krom|blu|bsi|cimb|jenius|tunai|cash|kartu kredit)\b/gi, " ")
     .replace(/\s+/g, " ").trim().slice(0, 40);
   const merchant = cleanMerchant
     ? cleanMerchant.split(" ").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ")
@@ -9065,12 +9204,15 @@ async function parseVoiceWithGemini(spokenText) {
     `- Pahami angka lisan/singkatan ("dua puluh lima ribu"=25000, "25rb"=25000, "50k"=50000, "1,5 juta"=1500000, "setengah juta"=500000, "gocap"=50000, "ceban"=10000).`,
     `- Jika menyebut "kemarin", pakai ${yesterday}; selain itu default ${today}.`,
     `- Tipe ("Pemasukan" bila terima/gaji/dapat/bonus/pemasukan/refund/masuk, selain itu "Pengeluaran").`,
-    "- Kategori WAJIB salah satu dari: Makanan, Belanja, Transportasi, Kesehatan, Hiburan, Tagihan, Gaji, Bonus, Lainnya.",
+    buildGeminiVoiceCategoryRuleWeb(),
     "- Akun/dompet jika disebut: DANA, GoPay, OVO, ShopeePay, BCA, Mandiri, BRI, BNI, SeaBank, Bank Jago, Krom Bank, Blu, BSI, CIMB Niaga, Tunai, Kartu Kredit, dll. Jika tidak disebut isi \"\".",
+    "- Untuk merchant, tulis nama toko/keperluan bersih tanpa kata 'kategori ...' atau nama dompet.",
     `Balas HANYA JSON: {"merchant": string, "tanggal": "yyyy-MM-dd", "total": number, "kategori": string, "deskripsi": string, "tipe": "Pengeluaran|Pemasukan", "akun": string}`,
   ].join("\n");
   const raw = await callGeminiJson([{ text: prompt }], 0.1);
-  return normalizeAiParsedTx(raw, clean, "voice-ai");
+  const tx = normalizeAiParsedTx(raw, clean, "voice-ai");
+  tx.kategori = reconcileAiVoiceCategoryWeb(raw.kategori, clean, tx.tipe === "Pemasukan");
+  return tx;
 }
 
 async function parseVoiceAudioWithGemini(base64Audio, mimeType) {
@@ -9079,13 +9221,14 @@ async function parseVoiceAudioWithGemini(base64Audio, mimeType) {
   const prompt = [
     "Dengarkan rekaman suara perintah transaksi keuangan bahasa Indonesia ini lalu ekstrak menjadi JSON.",
     `Tanggal hari ini: ${today}. Tanggal kemarin: ${yesterday}.`,
-    `Balas HANYA JSON: {"transcript": string, "merchant": string, "tanggal": "yyyy-MM-dd", "total": number, "kategori": "Makanan|Belanja|Transportasi|Kesehatan|Hiburan|Tagihan|Gaji|Bonus|Lainnya", "deskripsi": string, "tipe": "Pengeluaran|Pemasukan", "akun": string}`,
+    buildGeminiVoiceCategoryRuleWeb(),
+    `Balas HANYA JSON: {"transcript": string, "merchant": string, "tanggal": "yyyy-MM-dd", "total": number, "kategori": string, "deskripsi": string, "tipe": "Pengeluaran|Pemasukan", "akun": string}`,
   ].join("\n");
   const raw = await callGeminiJson([{ text: prompt }, { inlineData: { mimeType, data: base64Audio } }], 0.1);
-  return {
-    transcript: String(raw.transcript || "").trim(),
-    tx: normalizeAiParsedTx(raw, raw.transcript || "", "voice-ai"),
-  };
+  const transcript = String(raw.transcript || "").trim();
+  const tx = normalizeAiParsedTx(raw, transcript, "voice-ai");
+  tx.kategori = reconcileAiVoiceCategoryWeb(raw.kategori, transcript || `${tx.merchant} ${tx.deskripsi}`, tx.tipe === "Pemasukan");
+  return { transcript, tx };
 }
 
 function openVoiceForm() {
@@ -9099,12 +9242,28 @@ function openVoiceForm() {
   let parsed = null;
   let lastBadge = "⚡ Analisis Otomatis";
 
-  const samples = [
+  const customCats = loadCustomCategories();
+  const dynamicSamples = [];
+  customCats.slice(0, 2).forEach((c, idx) => {
+    dynamicSamples.push(idx === 0 ? `Bayar ${c.name} 35rb pakai DANA` : `Beli keperluan ${c.name} 50 ribu tunai`);
+  });
+  const defaultSamples = [
     "Beli kopi kenangan 28rb pakai DANA",
     "Makan siang 35 ribu tunai",
     "Transfer 250rb lewat Krom Bank",
     "Terima gaji 8 juta masuk Mandiri",
   ];
+  const samples = [...dynamicSamples, ...defaultSamples].slice(0, 4);
+  const customStripHtml = customCats.length ? `
+    <div style="margin:6px 0 10px">
+      <div style="font-size:11.5px;font-weight:800;color:var(--muted);margin-bottom:6px">Kategori kustom aktif (sebutkan langsung saat bicara):</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        ${customCats.map((c) => {
+          const cs = categoryStyle(c.name);
+          return `<button type="button" class="voice-sample" data-vcustom="${esc(c.name)}" style="background:${cs.bg};color:${cs.c};border-color:${cs.c}33;display:inline-flex;align-items:center;gap:5px">${categoryIconHtml(c.name, 13)} ${esc(c.name)}</button>`;
+        }).join("")}
+      </div>
+    </div>` : "";
 
   const html = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
@@ -9125,6 +9284,7 @@ function openVoiceForm() {
       <span class="field-label">Kalimat Transaksi</span>
       <textarea id="vText" rows="2" placeholder="Mis. Beli kopi 28rb pakai DANA" style="min-height:66px;margin-bottom:8px"></textarea>
     </label>
+    ${customStripHtml}
     <div class="voice-samples">
       ${samples.map((s) => `<button type="button" class="voice-sample" data-vsample="${esc(s)}">“${esc(s)}”</button>`).join("")}
     </div>
@@ -9149,6 +9309,13 @@ function openVoiceForm() {
       if (!parsed) { previewWrap.innerHTML = ""; return; }
       const cs = categoryStyle(parsed.kategori);
       const inc = parsed.tipe === "Pemasukan";
+      const allCats = allCategoryNamesWeb();
+      const customSet = new Set(loadCustomCategories().map((c) => c.name.toLowerCase()));
+      const orderedCats = [
+        parsed.kategori,
+        ...allCats.filter((n) => customSet.has(n.toLowerCase()) && !sameText(n, parsed.kategori)),
+        ...allCats.filter((n) => !customSet.has(n.toLowerCase()) && !sameText(n, parsed.kategori)),
+      ];
       previewWrap.innerHTML = `
         <div class="voice-preview">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
@@ -9158,18 +9325,31 @@ function openVoiceForm() {
             </span>
           </div>
           <div style="display:flex;align-items:center;gap:10px">
-            <span class="tx-ico" style="--c:${cs.c};--cbg:${cs.bg}">${cs.emoji}</span>
+            <span class="tx-ico" style="--c:${cs.c};--cbg:${cs.bg}">${categoryIconHtml(parsed.kategori, 18)}</span>
             <div style="flex:1;min-width:0">
               <div style="font-weight:900;font-size:15px">${esc(parsed.merchant)}</div>
               <div style="font-size:12px;color:var(--muted);font-weight:700">${esc(parsed.kategori)} · ${esc(dateLabel(parsed.tanggal, true))}</div>
             </div>
             <div class="tx-amt ${inc ? "amt-in" : "amt-out"}" style="font-size:17px">${inc ? "+" : "−"} ${esc(fmtRpRaw(parsed.jumlah))}</div>
           </div>
+          <div style="display:flex;gap:6px;overflow-x:auto;padding:2px 0 4px;-webkit-overflow-scrolling:touch">
+            ${orderedCats.map((catName) => {
+              const active = sameText(catName, parsed.kategori);
+              const cst = categoryStyle(catName);
+              return `<button type="button" data-vpickcat="${esc(catName)}" style="flex:none;display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:999px;font-size:11.5px;font-weight:${active ? "800" : "700"};cursor:pointer;border:1.5px solid ${active ? cst.c : "var(--line)"};background:${active ? cst.bg : "var(--surface-2)"};color:${active ? cst.c : "var(--text)"}">${categoryIconHtml(catName, 13)} ${esc(catName)}</button>`;
+            }).join("")}
+          </div>
           <div class="form-actions">
             <button type="button" class="btn btn-ghost" id="vEditBtn">Edit Lengkap</button>
             <button type="button" class="btn btn-primary" id="vSaveBtn" ${parsed.jumlah > 0 ? "" : "disabled"}>Simpan Langsung ✓</button>
           </div>
         </div>`;
+      previewWrap.querySelectorAll("[data-vpickcat]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          parsed.kategori = btn.dataset.vpickcat;
+          drawPreviewCard();
+        });
+      });
       previewWrap.querySelector("#vEditBtn").addEventListener("click", () => {
         if (parsed.akun) addAddedAccount(parsed.akun);
         openTxForm({ prefill: parsed });
@@ -9219,6 +9399,13 @@ function openVoiceForm() {
     textEl.addEventListener("input", renderPreview);
     body.querySelectorAll("[data-vsample]").forEach((b) => b.addEventListener("click", () => {
       textEl.value = b.dataset.vsample;
+      renderPreview();
+    }));
+    body.querySelectorAll("[data-vcustom]").forEach((b) => b.addEventListener("click", () => {
+      const cat = b.dataset.vcustom;
+      const cur = textEl.value.trim();
+      textEl.value = !cur ? `Bayar ${cat} ` : (cur.toLowerCase().includes(cat.toLowerCase()) ? cur : `${cur} kategori ${cat}`);
+      textEl.focus();
       renderPreview();
     }));
 

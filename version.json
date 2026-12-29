@@ -1,7 +1,7 @@
 {
-  "versionCode": 36,
-  "versionName": "3.9.10",
-  "apkUrl": "https://raw.githubusercontent.com/bobby175/FileApk/main/Catalyst/Catalyst-v3.9.10-release.apk",
-  "releaseNotes": "Fix v3.9.10: Tombol + Tambah akun di Beranda, progress bar Goal, chip preset Kantong Bank, dan highlight kalender Statistik kini otomatis mengikuti tema warna aktif.",
+  "versionCode": 37,
+  "versionName": "3.9.11",
+  "apkUrl": "https://raw.githubusercontent.com/bobby175/FileApk/main/Catalyst/Catalyst-v3.9.11-release.apk",
+  "releaseNotes": "Update v3.9.11: Pencatatan Suara kini mendukung penuh kategori kustom (pencocokan kata otomatis, sinonim bahasa Indonesia, typo ringan, prioritas prompt Gemini AI, serta tombol ganti kategori cepat di pratinjau suara) di Android & Web.",
   "publishedAt": "2026-12-29"
 }
