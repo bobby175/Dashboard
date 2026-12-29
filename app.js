@@ -11,8 +11,8 @@
  */
 "use strict";
 
-const APP_VERSION = "3.9.9";
-const APK_FILENAME = "Catalyst-v3.9.9-release.apk";
+const APP_VERSION = "3.9.10";
+const APK_FILENAME = "Catalyst-v3.9.10-release.apk";
 const APK_SIZE_LABEL = "~37,5 MB";
 function apkDownloadUrl() {
   return (typeof window !== "undefined" && window.CATALYST_APK_URL && String(window.CATALYST_APK_URL).trim())

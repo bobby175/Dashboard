@@ -1031,7 +1031,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--p
 .btn-add-acct-pill {
     border: none; background: var(--grad); color: #fff;
     font-weight: 800; font-size: 12px; padding: 6px 13px; border-radius: 999px;
-    box-shadow: 0 4px 12px -4px rgba(201, 54, 122, 0.45);
+    box-shadow: 0 4px 12px -4px color-mix(in srgb, var(--primary) 45%, transparent);
     transition: transform 0.12s ease, opacity 0.15s ease; cursor: pointer;
 }
 .btn-add-acct-pill:hover { opacity: 0.92; transform: translateY(-1px); }

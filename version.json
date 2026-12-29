@@ -1,7 +1,7 @@
 {
-  "versionCode": 35,
-  "versionName": "3.9.9",
-  "apkUrl": "https://raw.githubusercontent.com/bobby175/FileApk/main/Catalyst/Catalyst-v3.9.9-release.apk",
-  "releaseNotes": "Update v3.9.9: 5 Tema Animasi Lucu baru (Kucing Neko, Shiba Ceria, Sakura & Kelinci, Kucing Astronot, Paus & Ubur-ubur) dan Menu khusus Galeri Tema (All Tema) yang rapi di Pengaturan Android & Web.",
+  "versionCode": 36,
+  "versionName": "3.9.10",
+  "apkUrl": "https://raw.githubusercontent.com/bobby175/FileApk/main/Catalyst/Catalyst-v3.9.10-release.apk",
+  "releaseNotes": "Fix v3.9.10: Tombol + Tambah akun di Beranda, progress bar Goal, chip preset Kantong Bank, dan highlight kalender Statistik kini otomatis mengikuti tema warna aktif.",
   "publishedAt": "2026-12-29"
 }
