@@ -11,8 +11,8 @@
  */
 "use strict";
 
-const APP_VERSION = "3.9.11";
-const APK_FILENAME = "Catalyst-v3.9.11-release.apk";
+const APP_VERSION = "3.9.12";
+const APK_FILENAME = "Catalyst-v3.9.12-release.apk";
 const APK_SIZE_LABEL = "~37,5 MB";
 function apkDownloadUrl() {
   return (typeof window !== "undefined" && window.CATALYST_APK_URL && String(window.CATALYST_APK_URL).trim())
@@ -9169,15 +9169,24 @@ function buildGeminiVoiceCategoryRuleWeb() {
   ].join("\n");
 }
 
+const CASH_WITHDRAWAL_VOICE_RE = /\b(?:tarik\s+tunai|penarikan\s+tunai|ambil\s+tunai|ambil\s+uang(?:\s+tunai|\s+di\s+atm)?|narik\s+tunai|tarik\s+(?:uang\s+)?(?:di\s+)?atm|narik\s+(?:uang\s+)?(?:di\s+)?atm|penarikan\s+(?:uang\s+|dana\s+)?(?:di\s+)?atm|cash\s+withdrawal|atm\s+withdrawal)\b/i;
+
+function isCashWithdrawalSpeechWeb(text) {
+  return CASH_WITHDRAWAL_VOICE_RE.test(String(text || "").trim());
+}
+
 function parseVoiceCommandWeb(raw) {
   const text = String(raw || "").trim();
   const lower = text.toLowerCase();
   const amount = parseSpokenAmountWeb(lower);
-  const isInc = /(gaji|terima|dapat|pemasukan|bonus|masuk|refund|jual)/.test(lower);
-  const tipe = isInc ? "Pemasukan" : "Pengeluaran";
+  const isCashWd = isCashWithdrawalSpeechWeb(text);
+  const isInc = !isCashWd && /(gaji|terima|dapat|pemasukan|bonus|masuk|refund|jual)/.test(lower);
+  const tipe = isCashWd ? "Pengeluaran" : (isInc ? "Pemasukan" : "Pengeluaran");
   const tanggal = lower.includes("kemarin") ? addDaysIso(todayIso(), -1) : todayIso();
-  const akun = matchWalletWeb(text) || "Tunai";
-  const kategori = matchVoiceCategoryWeb(text, isInc);
+  const walletHintText = isCashWd ? text.replace(/\b(?:tarik|penarikan|ambil|narik)\s+tunai\b/gi, " ") : text;
+  const akun = matchWalletWeb(walletHintText) || "Tunai";
+  const isCashTransfer = isCashWd && !sameText(akun, "Tunai");
+  const kategori = isCashTransfer ? "Transfer" : matchVoiceCategoryWeb(text, isInc);
   const cueStripped = text
     .replace(new RegExp(`\\b(?:masuk\\s+kategori|kategori|pos\\s+anggaran|pos)\\s+${escapeReWeb(kategori)}\\b`, "gi"), " ")
     .replace(/\b(?:masuk\s+kategori|kategori|pos\s+anggaran)\b/gi, " ");
@@ -9186,10 +9195,12 @@ function parseVoiceCommandWeb(raw) {
     .replace(/\d+(?:[.,]\d+)?\s*(?:rb|ribu|k|jt|juta)?/gi, " ")
     .replace(/\b(dana|gopay|ovo|shopeepay|bca|mandiri|bri|bni|seabank|bank jago|jago|krom bank|krom|blu|bsi|cimb|jenius|tunai|cash|kartu kredit)\b/gi, " ")
     .replace(/\s+/g, " ").trim().slice(0, 40);
-  const merchant = cleanMerchant
-    ? cleanMerchant.split(" ").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ")
-    : kategori;
-  return { id: uuid(), tipe, kategori, akun, merchant, deskripsi: text.slice(0, 140), jumlah: amount, tanggal, jam: nowHms(), sumber: "voice-ai" };
+  const merchant = isCashTransfer
+    ? "Transfer ke Tunai"
+    : (cleanMerchant
+      ? cleanMerchant.split(" ").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ")
+      : kategori);
+  return { id: uuid(), tipe, kategori, akun, merchant, deskripsi: text.slice(0, 140), jumlah: amount, tanggal, jam: nowHms(), sumber: "voice-ai", isCashWithdrawal: isCashTransfer };
 }
 
 async function parseVoiceWithGemini(spokenText) {
@@ -9204,14 +9215,25 @@ async function parseVoiceWithGemini(spokenText) {
     `- Pahami angka lisan/singkatan ("dua puluh lima ribu"=25000, "25rb"=25000, "50k"=50000, "1,5 juta"=1500000, "setengah juta"=500000, "gocap"=50000, "ceban"=10000).`,
     `- Jika menyebut "kemarin", pakai ${yesterday}; selain itu default ${today}.`,
     `- Tipe ("Pemasukan" bila terima/gaji/dapat/bonus/pemasukan/refund/masuk, selain itu "Pengeluaran").`,
+    `- Jika pengguna menyebut tarik tunai / penarikan tunai / ambil uang ATM dari suatu bank/e-wallet (mis. "tarik tunai 200rb dari Krom Bank"), set "tipe": "Pengeluaran", "kategori": "Transfer", "merchant": "Transfer ke Tunai", dan "akun" = nama bank/e-wallet sumbernya.`,
     buildGeminiVoiceCategoryRuleWeb(),
     "- Akun/dompet jika disebut: DANA, GoPay, OVO, ShopeePay, BCA, Mandiri, BRI, BNI, SeaBank, Bank Jago, Krom Bank, Blu, BSI, CIMB Niaga, Tunai, Kartu Kredit, dll. Jika tidak disebut isi \"\".",
     "- Untuk merchant, tulis nama toko/keperluan bersih tanpa kata 'kategori ...' atau nama dompet.",
     `Balas HANYA JSON: {"merchant": string, "tanggal": "yyyy-MM-dd", "total": number, "kategori": string, "deskripsi": string, "tipe": "Pengeluaran|Pemasukan", "akun": string}`,
   ].join("\n");
   const raw = await callGeminiJson([{ text: prompt }], 0.1);
-  const tx = normalizeAiParsedTx(raw, clean, "voice-ai");
-  tx.kategori = reconcileAiVoiceCategoryWeb(raw.kategori, clean, tx.tipe === "Pemasukan");
+  const isCashWd = isCashWithdrawalSpeechWeb(clean);
+  const fallbackWalletText = isCashWd ? clean.replace(/\b(?:tarik|penarikan|ambil|narik)\s+tunai\b/gi, " ") : clean;
+  const tx = normalizeAiParsedTx(raw, fallbackWalletText, "voice-ai");
+  const isCashTransfer = isCashWd && !sameText(tx.akun, "Tunai");
+  if (isCashTransfer) {
+    tx.tipe = "Pengeluaran";
+    tx.kategori = "Transfer";
+    tx.merchant = "Transfer ke Tunai";
+    tx.isCashWithdrawal = true;
+  } else {
+    tx.kategori = reconcileAiVoiceCategoryWeb(raw.kategori, clean, tx.tipe === "Pemasukan");
+  }
   return tx;
 }
 
@@ -9221,13 +9243,25 @@ async function parseVoiceAudioWithGemini(base64Audio, mimeType) {
   const prompt = [
     "Dengarkan rekaman suara perintah transaksi keuangan bahasa Indonesia ini lalu ekstrak menjadi JSON.",
     `Tanggal hari ini: ${today}. Tanggal kemarin: ${yesterday}.`,
+    `- Jika pengguna menyebut tarik tunai / ambil uang ATM dari suatu bank/e-wallet, set "tipe": "Pengeluaran", "kategori": "Transfer", "merchant": "Transfer ke Tunai", dan "akun" = nama bank/e-wallet sumbernya.`,
     buildGeminiVoiceCategoryRuleWeb(),
     `Balas HANYA JSON: {"transcript": string, "merchant": string, "tanggal": "yyyy-MM-dd", "total": number, "kategori": string, "deskripsi": string, "tipe": "Pengeluaran|Pemasukan", "akun": string}`,
   ].join("\n");
   const raw = await callGeminiJson([{ text: prompt }, { inlineData: { mimeType, data: base64Audio } }], 0.1);
   const transcript = String(raw.transcript || "").trim();
-  const tx = normalizeAiParsedTx(raw, transcript, "voice-ai");
-  tx.kategori = reconcileAiVoiceCategoryWeb(raw.kategori, transcript || `${tx.merchant} ${tx.deskripsi}`, tx.tipe === "Pemasukan");
+  const combinedVoice = transcript || `${raw.merchant || ""} ${raw.deskripsi || ""}`;
+  const isCashWd = isCashWithdrawalSpeechWeb(combinedVoice);
+  const fallbackWalletText = isCashWd ? combinedVoice.replace(/\b(?:tarik|penarikan|ambil|narik)\s+tunai\b/gi, " ") : transcript;
+  const tx = normalizeAiParsedTx(raw, fallbackWalletText, "voice-ai");
+  const isCashTransfer = isCashWd && !sameText(tx.akun, "Tunai");
+  if (isCashTransfer) {
+    tx.tipe = "Pengeluaran";
+    tx.kategori = "Transfer";
+    tx.merchant = "Transfer ke Tunai";
+    tx.isCashWithdrawal = true;
+  } else {
+    tx.kategori = reconcileAiVoiceCategoryWeb(raw.kategori, combinedVoice, tx.tipe === "Pemasukan");
+  }
   return { transcript, tx };
 }
 
@@ -9307,8 +9341,9 @@ function openVoiceForm() {
 
     const drawPreviewCard = () => {
       if (!parsed) { previewWrap.innerHTML = ""; return; }
-      const cs = categoryStyle(parsed.kategori);
-      const inc = parsed.tipe === "Pemasukan";
+      const isCashTransfer = !!(parsed.isCashWithdrawal || (sameText(parsed.kategori, "Transfer") && sameText(parsed.merchant, "Transfer ke Tunai"))) && !sameText(parsed.akun, "Tunai");
+      const cs = categoryStyle(isCashTransfer ? "Transfer" : parsed.kategori);
+      const inc = !isCashTransfer && parsed.tipe === "Pemasukan";
       const allCats = allCategoryNamesWeb();
       const customSet = new Set(loadCustomCategories().map((c) => c.name.toLowerCase()));
       const orderedCats = [
@@ -9321,16 +9356,16 @@ function openVoiceForm() {
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
             <span class="badge badge-info">${esc(lastBadge)}</span>
             <span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:800">
-              ${accountLogoHtml(parsed.akun, 20)} ${esc(parsed.akun)}
+              ${accountLogoHtml(parsed.akun, 20)} ${esc(parsed.akun)}${isCashTransfer ? " → Tunai" : ""}
             </span>
           </div>
           <div style="display:flex;align-items:center;gap:10px">
-            <span class="tx-ico" style="--c:${cs.c};--cbg:${cs.bg}">${categoryIconHtml(parsed.kategori, 18)}</span>
+            <span class="tx-ico" style="--c:${cs.c};--cbg:${cs.bg}">${categoryIconHtml(isCashTransfer ? "Transfer" : parsed.kategori, 18)}</span>
             <div style="flex:1;min-width:0">
               <div style="font-weight:900;font-size:15px">${esc(parsed.merchant)}</div>
-              <div style="font-size:12px;color:var(--muted);font-weight:700">${esc(parsed.kategori)} · ${esc(dateLabel(parsed.tanggal, true))}</div>
+              <div style="font-size:12px;color:var(--muted);font-weight:700">${isCashTransfer ? `Perpindahan saldo: ${esc(parsed.akun)} → Tunai · ${esc(dateLabel(parsed.tanggal, true))}` : `${esc(parsed.kategori)} · ${esc(dateLabel(parsed.tanggal, true))}`}</div>
             </div>
-            <div class="tx-amt ${inc ? "amt-in" : "amt-out"}" style="font-size:17px">${inc ? "+" : "−"} ${esc(fmtRpRaw(parsed.jumlah))}</div>
+            <div class="tx-amt ${isCashTransfer ? "" : (inc ? "amt-in" : "amt-out")}" style="font-size:17px;${isCashTransfer ? "color:var(--primary)" : ""}">${isCashTransfer ? "🔁 " : (inc ? "+" : "− ")}${esc(fmtRpRaw(parsed.jumlah))}</div>
           </div>
           <div style="display:flex;gap:6px;overflow-x:auto;padding:2px 0 4px;-webkit-overflow-scrolling:touch">
             ${orderedCats.map((catName) => {
@@ -9347,6 +9382,7 @@ function openVoiceForm() {
       previewWrap.querySelectorAll("[data-vpickcat]").forEach((btn) => {
         btn.addEventListener("click", () => {
           parsed.kategori = btn.dataset.vpickcat;
+          if (!sameText(parsed.kategori, "Transfer")) parsed.isCashWithdrawal = false;
           drawPreviewCard();
         });
       });
@@ -9356,18 +9392,37 @@ function openVoiceForm() {
       });
       previewWrap.querySelector("#vSaveBtn").addEventListener("click", async (e) => {
         if (!(parsed.jumlah > 0)) return toast("Nominal belum terbaca.", "error");
-        if (parsed.tipe === "Pengeluaran") {
+        if (isCashTransfer || parsed.tipe === "Pengeluaran") {
           const avail = balanceOf(parsed.akun);
           if (avail <= 0) return toast(`Saldo ${parsed.akun} kosong. Pilih dompet lain lewat Edit Lengkap.`, "error");
           if (parsed.jumlah > avail) return toast(`Saldo ${parsed.akun} tidak cukup (sisa ${fmtRpRaw(avail)}).`, "error");
         }
         try {
           addAddedAccount(parsed.akun);
-          await withBusy(e.currentTarget, "Menyimpan...", async () => { ensureOnline(); await api.saveTx(parsed); });
-          upsertById(state.transactions, normalizeTx(parsed));
-          closeSheet();
-          toast("Catat suara tersimpan ✨");
-          commitLocal();
+          if (isCashTransfer) {
+            addAddedAccount("Tunai");
+            const t = {
+              fromAkun: parsed.akun,
+              toAkun: "Tunai",
+              jumlah: parsed.jumlah,
+              tanggal: parsed.tanggal || todayIso(),
+              jam: parsed.jam || nowHms(),
+              deskripsi: parsed.deskripsi || `Tarik tunai dari ${parsed.akun}`,
+              outId: uuid(),
+              inId: uuid(),
+            };
+            await withBusy(e.currentTarget, "Memindahkan...", async () => { ensureOnline(); await api.transfer(t); });
+            transferLegs(t).forEach((leg) => upsertById(state.transactions, leg));
+            closeSheet();
+            toast(`Tarik tunai tersimpan: ${parsed.akun} → Tunai 🔁`);
+            commitLocal();
+          } else {
+            await withBusy(e.currentTarget, "Menyimpan...", async () => { ensureOnline(); await api.saveTx(parsed); });
+            upsertById(state.transactions, normalizeTx(parsed));
+            closeSheet();
+            toast("Catat suara tersimpan ✨");
+            commitLocal();
+          }
         } catch (err) { toast(err.message, "error"); }
       });
     };

@@ -1,7 +1,7 @@
 {
-  "versionCode": 37,
-  "versionName": "3.9.11",
-  "apkUrl": "https://raw.githubusercontent.com/bobby175/FileApk/main/Catalyst/Catalyst-v3.9.11-release.apk",
-  "releaseNotes": "Update v3.9.11: Pencatatan Suara kini mendukung penuh kategori kustom (pencocokan kata otomatis, sinonim bahasa Indonesia, typo ringan, prioritas prompt Gemini AI, serta tombol ganti kategori cepat di pratinjau suara) di Android & Web.",
-  "publishedAt": "2026-12-29"
+  "versionCode": 38,
+  "versionName": "3.9.12",
+  "apkUrl": "https://raw.githubusercontent.com/bobby175/FileApk/main/Catalyst/Catalyst-v3.9.12-release.apk",
+  "releaseNotes": "Update v3.9.12: Notifikasi Tarik Tunai ATM (Krom Bank, BCA, Mandiri, BRI, BNI, e-wallet) & perintah suara tarik tunai kini otomatis tercatat sebagai Transfer perpindahan saldo (<Bank/Dompet> → Tunai), sementara kode tarik tunai tanpa kartu tetap terblokir.",
+  "publishedAt": "2026-12-30"
 }
