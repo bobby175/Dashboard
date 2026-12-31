@@ -1647,7 +1647,7 @@ body[data-business="1"] .bottom-nav {
     #page-home .hero-growth-pill { font-size: 13px; padding: 5px 13px; }
     #page-home .hero-growth-label { font-size: 13px; }
     #page-home .hero-pills { grid-area: pills; margin-top: 0; align-self: center; gap: 14px; }
-    #page-home .hero-ticker { grid-area: ticker; min-width: 0; width: 100%; }
+    #page-home .hero-ticker-row { grid-area: ticker; min-width: 0; width: 100%; }
     #page-home .hero-status { grid-area: status; }
     #page-home .pill { padding: 16px 18px; border-radius: 20px; }
     #page-home .pill-val { font-size: 20px; }
@@ -2104,12 +2104,21 @@ body[data-business="1"] .bottom-nav {
 .scan-batch-row input[type="text"], .scan-batch-row input[type="number"] { padding: 4px 6px; font-size: 12px; }
 
 /* ---------- Live Coin Ticker di Hero ---------- */
-.hero-ticker {
+.hero-ticker-row {
     margin-top: 11px; padding: 8px 0 2px; border-top: 1px solid rgba(255, 255, 255, 0.16);
-    overflow: hidden; cursor: pointer; position: relative;
-    width: 100%; min-width: 0;
-    -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 18px, #000 calc(100% - 18px), transparent 100%);
-    mask-image: linear-gradient(90deg, transparent 0%, #000 18px, #000 calc(100% - 18px), transparent 100%);
+    display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0;
+}
+.hero-ticker-toggle {
+    flex: none; background: transparent; border: none; padding: 0 4px 0 0; margin: 0;
+    color: rgba(255, 255, 255, 0.94); font-size: 12px; font-weight: 800; line-height: 1.4;
+    cursor: pointer; white-space: nowrap; transition: opacity 0.15s ease;
+}
+.hero-ticker-toggle:hover { opacity: 0.78; }
+.hero-ticker {
+    flex: 1; overflow: hidden; cursor: pointer; position: relative;
+    min-width: 0;
+    -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 14px, #000 calc(100% - 14px), transparent 100%);
+    mask-image: linear-gradient(90deg, transparent 0%, #000 14px, #000 calc(100% - 14px), transparent 100%);
 }
 .hero-ticker-track {
     display: flex; align-items: center; width: max-content;
@@ -2215,7 +2224,46 @@ body[data-business="1"] .bottom-nav {
 .crypto-icon-btn:hover { border-color: var(--primary); color: var(--primary); }
 .crypto-icon-btn.primary { background: var(--ink); color: var(--surface); border-color: var(--ink); }
 .crypto-icon-btn.primary:hover { opacity: 0.9; color: var(--surface); }
-.crypto-portfolio-summary { margin-top: 16px; }
+.crypto-portfolio-summary { margin-top: 14px; }
+.inv-menu-switch {
+    margin-top: 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px;
+    padding: 4px; border-radius: 13px; background: var(--surface-2); border: 1px solid var(--line);
+}
+.inv-menu-btn {
+    border: none; background: transparent; color: var(--muted); border-radius: 10px;
+    padding: 8px 10px; font-size: 13px; font-weight: 700; cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+.inv-menu-btn.active {
+    background: var(--surface); color: var(--ink); font-weight: 800;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+}
+.inv-ticker-pref {
+    margin-top: 12px; padding: 8px 11px; border-radius: 12px;
+    background: var(--surface-2); border: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    font-size: 12px; font-weight: 700; color: var(--muted);
+}
+.inv-ticker-pills { display: flex; gap: 6px; }
+.inv-ticker-pill {
+    border: 1px solid var(--line-2); background: var(--surface); color: var(--ink);
+    border-radius: 999px; padding: 4px 10px; font-size: 11.5px; font-weight: 800; cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.inv-ticker-pill.active {
+    background: var(--primary); color: #fff; border-color: var(--primary);
+}
+.inv-cat-bar {
+    display: flex; gap: 6px; overflow-x: auto; padding: 0 0 10px; margin-bottom: 4px;
+    -webkit-overflow-scrolling: touch;
+}
+.inv-cat-chip {
+    flex: none; border: 1px solid var(--line-2); background: var(--surface-2); color: var(--ink);
+    border-radius: 999px; padding: 6px 12px; font-size: 12px; font-weight: 700; cursor: pointer;
+}
+.inv-cat-chip.active {
+    background: var(--ink); color: var(--surface); border-color: var(--ink); font-weight: 800;
+}
 .crypto-portfolio-label { font-size: 12px; font-weight: 700; color: var(--muted); }
 .crypto-portfolio-val {
     font-size: 28px; font-weight: 900; letter-spacing: -0.025em; color: var(--ink);

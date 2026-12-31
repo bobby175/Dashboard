@@ -259,7 +259,93 @@
     return `<span class="acct-logo-wrap${seamless ? " is-seamless" : ""}" style="width:${sizePx}px;height:${sizePx}px;border-radius:${radius}px;background:${bg};color:${s.tint};font-size:${emoSize}px" aria-hidden="true">${escapeAttr(s.emoji || s.logoText || "💳")}</span>`;
   }
 
+  const NON_CRYPTO_CATEGORIES = [
+    { id: "all", prefix: "", label: "Semua", defaultUnit: "unit" },
+    { id: "gold", prefix: "gold", label: "Emas & Perak", defaultUnit: "gr" },
+    { id: "idx", prefix: "idx", label: "Saham IDX", defaultUnit: "lbr" },
+    { id: "us", prefix: "us", label: "Saham AS", defaultUnit: "lbr" },
+    { id: "mf", prefix: "mf", label: "Reksa Dana", defaultUnit: "unit" },
+    { id: "bond", prefix: "bond", label: "Obligasi/SBN", defaultUnit: "unit" },
+    { id: "custom", prefix: "nc", label: "Lainnya", defaultUnit: "unit" },
+  ];
+
+  const POPULAR_NON_CRYPTO_CATALOG = [
+    // Emas & Logam Mulia (live via CoinGecko PAXG / KAG dibagi 31.1034768 gr)
+    { coinId: "gold:xau_gram", symbol: "EMAS", name: "Emas Dunia (per gram)", category: "gold", unit: "gr", coingeckoMetalId: "pax-gold", metalSpread: 1.0, accent: "#D97706" },
+    { coinId: "gold:antam", symbol: "ANTAM", name: "Emas Antam LM (estimasi/gr)", category: "gold", unit: "gr", coingeckoMetalId: "pax-gold", metalSpread: 1.035, accent: "#B45309" },
+    { coinId: "gold:xag_gram", symbol: "PERAK", name: "Perak Dunia (per gram)", category: "gold", unit: "gr", coingeckoMetalId: "kinesis-silver", metalSpread: 1.0, accent: "#64748B" },
+    // Saham IDX (live via /api/market -> Yahoo Finance v8)
+    { coinId: "idx:ihsg", symbol: "IHSG", name: "Indeks Harga Saham Gabungan", category: "idx", unit: "poin", yahooTicker: "^JKSE", accent: "#0F766E" },
+    { coinId: "idx:bbca", symbol: "BBCA", name: "Bank Central Asia", category: "idx", unit: "lbr", yahooTicker: "BBCA.JK", accent: "#0060AF" },
+    { coinId: "idx:bbri", symbol: "BBRI", name: "Bank Rakyat Indonesia", category: "idx", unit: "lbr", yahooTicker: "BBRI.JK", accent: "#00529B" },
+    { coinId: "idx:bmri", symbol: "BMRI", name: "Bank Mandiri", category: "idx", unit: "lbr", yahooTicker: "BMRI.JK", accent: "#003D79" },
+    { coinId: "idx:bbni", symbol: "BBNI", name: "Bank Negara Indonesia", category: "idx", unit: "lbr", yahooTicker: "BBNI.JK", accent: "#005E6A" },
+    { coinId: "idx:tlkm", symbol: "TLKM", name: "Telkom Indonesia", category: "idx", unit: "lbr", yahooTicker: "TLKM.JK", accent: "#DC2626" },
+    { coinId: "idx:asii", symbol: "ASII", name: "Astra International", category: "idx", unit: "lbr", yahooTicker: "ASII.JK", accent: "#1D4ED8" },
+    { coinId: "idx:antm", symbol: "ANTM", name: "Aneka Tambang", category: "idx", unit: "lbr", yahooTicker: "ANTM.JK", accent: "#B45309" },
+    { coinId: "idx:icbp", symbol: "ICBP", name: "Indofood CBP", category: "idx", unit: "lbr", yahooTicker: "ICBP.JK", accent: "#2563EB" },
+    { coinId: "idx:goto", symbol: "GOTO", name: "GoTo Gojek Tokopedia", category: "idx", unit: "lbr", yahooTicker: "GOTO.JK", accent: "#16A34A" },
+    { coinId: "idx:bren", symbol: "BREN", name: "Barito Renewables", category: "idx", unit: "lbr", yahooTicker: "BREN.JK", accent: "#059669" },
+    { coinId: "idx:unvr", symbol: "UNVR", name: "Unilever Indonesia", category: "idx", unit: "lbr", yahooTicker: "UNVR.JK", accent: "#0284C7" },
+    { coinId: "idx:adro", symbol: "ADRO", name: "Alamtri Resources", category: "idx", unit: "lbr", yahooTicker: "ADRO.JK", accent: "#334155" },
+    // Saham AS & ETF Global
+    { coinId: "us:aapl", symbol: "AAPL", name: "Apple Inc.", category: "us", unit: "lbr", yahooTicker: "AAPL", accent: "#334155" },
+    { coinId: "us:nvda", symbol: "NVDA", name: "NVIDIA Corp.", category: "us", unit: "lbr", yahooTicker: "NVDA", accent: "#16A34A" },
+    { coinId: "us:msft", symbol: "MSFT", name: "Microsoft Corp.", category: "us", unit: "lbr", yahooTicker: "MSFT", accent: "#0284C7" },
+    { coinId: "us:googl", symbol: "GOOGL", name: "Alphabet (Google)", category: "us", unit: "lbr", yahooTicker: "GOOGL", accent: "#2563EB" },
+    { coinId: "us:tsla", symbol: "TSLA", name: "Tesla Inc.", category: "us", unit: "lbr", yahooTicker: "TSLA", accent: "#DC2626" },
+    { coinId: "us:spy", symbol: "SPY", name: "S&P 500 ETF", category: "us", unit: "unit", yahooTicker: "SPY", accent: "#4F46E5" },
+    { coinId: "us:qqq", symbol: "QQQ", name: "Nasdaq 100 ETF", category: "us", unit: "unit", yahooTicker: "QQQ", accent: "#7C3AED" },
+    // Reksa Dana & Obligasi / SBN
+    { coinId: "mf:rdpu", symbol: "RDPU", name: "Reksa Dana Pasar Uang", category: "mf", unit: "unit", accent: "#0D9488" },
+    { coinId: "mf:rdpt", symbol: "RDPT", name: "Reksa Dana Pendapatan Tetap", category: "mf", unit: "unit", accent: "#0284C7" },
+    { coinId: "mf:rds", symbol: "RDS", name: "Reksa Dana Saham", category: "mf", unit: "unit", accent: "#7C3AED" },
+    { coinId: "mf:rdc", symbol: "RDC", name: "Reksa Dana Campuran", category: "mf", unit: "unit", accent: "#EA580C" },
+    { coinId: "bond:sbn", symbol: "SBN", name: "SBN Ritel (ORI/SR/SBR/ST)", category: "bond", unit: "unit", accent: "#059669" },
+    { coinId: "bond:fr", symbol: "FR", name: "Obligasi Negara FR", category: "bond", unit: "unit", accent: "#1E40AF" },
+  ];
+
+  function isNonCryptoId(coinId) {
+    const id = String(coinId || "").trim().toLowerCase();
+    return /^(gold|idx|us|mf|bond|nc):/.test(id);
+  }
+
+  function nonCryptoCategoryOf(coinId) {
+    const id = String(coinId || "").trim().toLowerCase();
+    if (id.startsWith("gold:")) return "gold";
+    if (id.startsWith("idx:")) return "idx";
+    if (id.startsWith("us:")) return "us";
+    if (id.startsWith("mf:")) return "mf";
+    if (id.startsWith("bond:")) return "bond";
+    return "custom";
+  }
+
+  function findNonCryptoMeta(coinId, symbol = "") {
+    const id = String(coinId || "").trim().toLowerCase();
+    const sym = String(symbol || "").trim().toUpperCase();
+    const hit = POPULAR_NON_CRYPTO_CATALOG.find((c) => c.coinId === id);
+    if (hit) return hit;
+    if (id.startsWith("idx:") && id.length > 4) {
+      const tk = id.slice(4).toUpperCase();
+      return { coinId: id, symbol: sym || tk, name: sym || tk, category: "idx", unit: "lbr", yahooTicker: tk.startsWith("^") ? tk : `${tk}.JK`, accent: "#0F766E" };
+    }
+    if (id.startsWith("us:") && id.length > 3) {
+      const tk = id.slice(3).toUpperCase();
+      return { coinId: id, symbol: sym || tk, name: sym || tk, category: "us", unit: "lbr", yahooTicker: tk, accent: "#2563EB" };
+    }
+    return POPULAR_NON_CRYPTO_CATALOG.find((c) => sym && c.symbol === sym) || null;
+  }
+
+  function unitOfAsset(coinId, fallbackSymbol = "") {
+    if (!isNonCryptoId(coinId)) return fallbackSymbol || "koin";
+    const m = findNonCryptoMeta(coinId, fallbackSymbol);
+    if (m && m.unit) return m.unit;
+    const cat = NON_CRYPTO_CATEGORIES.find((c) => c.id === nonCryptoCategoryOf(coinId));
+    return (cat && cat.defaultUnit) || "unit";
+  }
+
   function findCryptoMeta(coinId, symbol = "") {
+    if (isNonCryptoId(coinId)) return findNonCryptoMeta(coinId, symbol);
     const id = String(coinId || "").trim().toLowerCase();
     const sym = String(symbol || "").trim().toUpperCase();
     return POPULAR_CRYPTO_CATALOG.find((c) => c.coinId === id)
@@ -271,6 +357,8 @@
     ACCOUNT_GROUP_META,
     ACCOUNT_CATALOG,
     POPULAR_CRYPTO_CATALOG,
+    NON_CRYPTO_CATEGORIES,
+    POPULAR_NON_CRYPTO_CATALOG,
     DEFAULT_ORDER,
     STARTER_ACCOUNTS,
     findAccount,
@@ -278,5 +366,9 @@
     cardTheme,
     logoHtml,
     findCryptoMeta,
+    isNonCryptoId,
+    nonCryptoCategoryOf,
+    findNonCryptoMeta,
+    unitOfAsset,
   };
 })();

@@ -4,7 +4,7 @@
  * - Library CDN & Google Fonts: stale-while-revalidate (cepat & tetap jalan offline).
  * - Request ke Apps Script (data keuangan) TIDAK pernah di-cache oleh service worker.
  */
-const CACHE_VERSION = "catalyst-web-v3.9.15";
+const CACHE_VERSION = "catalyst-web-v3.9.16";
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const CDN_CACHE = `${CACHE_VERSION}-cdn`;
 
@@ -57,6 +57,7 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(req.url);
   if (/\.apk($|\?)/i.test(url.pathname)) return;
+  if (url.pathname.startsWith("/api/")) return;
   if (NEVER_CACHE_HOSTS.some((h) => url.hostname === h || url.hostname.endsWith("." + h))) return;
   if (url.hostname.endsWith("googleusercontent.com")) return;
 

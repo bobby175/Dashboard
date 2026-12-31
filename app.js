@@ -11,8 +11,8 @@
  */
 "use strict";
 
-const APP_VERSION = "3.9.12";
-const APK_FILENAME = "Catalyst-v3.9.12-release.apk";
+const APP_VERSION = "3.9.13";
+const APK_FILENAME = "Catalyst-v3.9.13-release.apk";
 const APK_SIZE_LABEL = "~37,5 MB";
 function apkDownloadUrl() {
   return (typeof window !== "undefined" && window.CATALYST_APK_URL && String(window.CATALYST_APK_URL).trim())
@@ -55,6 +55,40 @@ const LS_GEMINI_KEY = "ck_dashboard_gemini_key";
 const LS_NO_SPEND = "ck_dashboard_no_spend_v1";
 const LS_NO_SPEND_PENDING = "ck_dashboard_no_spend_pending_v1";
 const LS_NO_SPEND_SYNCED_URL = "ck_dashboard_no_spend_synced_url_v1";
+const LS_HOME_TICKER_MODE = "ck_dashboard_home_ticker_mode_v1";
+const LS_NONCRYPTO_MANUAL_PRICES = "ck_dashboard_noncrypto_prices_v1";
+
+function loadHomeTickerMode() {
+  try {
+    return localStorage.getItem(LS_HOME_TICKER_MODE) === "non_crypto" ? "non_crypto" : "crypto";
+  } catch (e) { return "crypto"; }
+}
+function saveHomeTickerMode(mode) {
+  const clean = mode === "non_crypto" ? "non_crypto" : "crypto";
+  state.homeTickerMode = clean;
+  try { localStorage.setItem(LS_HOME_TICKER_MODE, clean); } catch (e) { /* abaikan */ }
+  return clean;
+}
+function loadNonCryptoManualPrices() {
+  try {
+    const obj = JSON.parse(localStorage.getItem(LS_NONCRYPTO_MANUAL_PRICES) || "{}");
+    if (obj && typeof obj === "object" && !Array.isArray(obj)) return obj;
+  } catch (e) { /* abaikan */ }
+  return {};
+}
+function saveNonCryptoManualPrice(coinId, priceIdr) {
+  const id = String(coinId || "").trim().toLowerCase();
+  if (!id || !(priceIdr > 0)) return;
+  const map = loadNonCryptoManualPrices();
+  map[id] = Number(priceIdr);
+  try { localStorage.setItem(LS_NONCRYPTO_MANUAL_PRICES, JSON.stringify(map)); } catch (e) { /* abaikan */ }
+}
+function isNonCryptoAssetWeb(coinId) {
+  if (window.CatalystCatalog && typeof window.CatalystCatalog.isNonCryptoId === "function") {
+    return window.CatalystCatalog.isNonCryptoId(coinId);
+  }
+  return /^(gold|idx|us|mf|bond|nc):/i.test(String(coinId || "").trim());
+}
 
 function loadNoSpendDates() {
   try {
@@ -315,8 +349,12 @@ const state = {
   cryptoQuotes: {},
   cryptoUsdIdr: 16200,
   cryptoSource: "",
+  nonCryptoSource: "",
   cryptoLastFetch: 0,
   cryptoSearch: "",
+  investMode: "crypto",
+  nonCryptoCat: "all",
+  homeTickerMode: loadHomeTickerMode(),
   envTab: "in",
   envSort: "newest",
   envReplyFilter: "all",
@@ -4993,25 +5031,37 @@ async function deleteDepositWeb(id) {
   openBankVaultSheet(state.vaultBank);
 }
 
-// ---------------- Crypto Portfolio & Running Ticker ----------------
+// ---------------- Investasi (Crypto & Non-Crypto) + Running Ticker ----------------
+const GRAMS_PER_TROY_OZ = 31.1034768;
+
 async function fetchCryptoMarketQuotes({ force = false } = {}) {
   if (!force && Date.now() - state.cryptoLastFetch < 90000 && Object.keys(state.cryptoQuotes).length > 0) {
     return state.cryptoQuotes;
   }
   const catalog = window.CatalystCatalog ? window.CatalystCatalog.POPULAR_CRYPTO_CATALOG : [];
+  const ncCatalog = window.CatalystCatalog ? (window.CatalystCatalog.POPULAR_NON_CRYPTO_CATALOG || []) : [];
   const wantedIds = new Set(catalog.map((c) => c.coinId));
-  state.crypto.forEach((h) => { if (h.coinId) wantedIds.add(h.coinId); });
+  // Tambahkan PAXG & KAG untuk harga Emas & Perak live per gram (IDR) dalam 1 request CoinGecko
+  wantedIds.add("pax-gold");
+  wantedIds.add("kinesis-silver");
+  state.crypto.forEach((h) => {
+    if (h.coinId && !isNonCryptoAssetWeb(h.coinId)) wantedIds.add(h.coinId);
+  });
   const idsParam = [...wantedIds].join(",");
   let quotes = {};
   let source = "CoinGecko";
+  let ncSources = [];
 
   try {
     const resp = await fetch(`https://api.coingecko.com/api/v3/coins/markets?vs_currency=idr&ids=${encodeURIComponent(idsParam)}&order=market_cap_desc&per_page=100&page=1&sparkline=false&price_change_percentage=24h`);
     if (resp.ok) {
       const arr = await resp.json();
       if (Array.isArray(arr) && arr.length > 0) {
+        const byCg = {};
         arr.forEach((m) => {
           const id = String(m.id || "").toLowerCase();
+          byCg[id] = m;
+          if (id === "pax-gold" || id === "kinesis-silver") return;
           const meta = window.CatalystCatalog ? window.CatalystCatalog.findCryptoMeta(id, m.symbol) : null;
           quotes[id] = {
             coinId: id,
@@ -5024,11 +5074,28 @@ async function fetchCryptoMarketQuotes({ force = false } = {}) {
             source: "CoinGecko",
           };
         });
+        // Konversi Emas & Perak dari troy oz ke gram (IDR)
+        ncCatalog.filter((c) => c.coingeckoMetalId).forEach((m) => {
+          const raw = byCg[m.coingeckoMetalId];
+          if (!raw || !(Number(raw.current_price) > 0)) return;
+          const mult = Number(m.metalSpread) || 1.0;
+          quotes[m.coinId] = {
+            coinId: m.coinId,
+            symbol: m.symbol,
+            name: m.name,
+            priceIdr: (Number(raw.current_price) / GRAMS_PER_TROY_OZ) * mult,
+            change24hPct: Number(raw.price_change_percentage_24h) || 0,
+            high24hIdr: ((Number(raw.high_24h) || Number(raw.current_price)) / GRAMS_PER_TROY_OZ) * mult,
+            low24hIdr: ((Number(raw.low_24h) || Number(raw.current_price)) / GRAMS_PER_TROY_OZ) * mult,
+            source: "Spot Emas",
+          };
+        });
+        if (byCg["pax-gold"]) ncSources.push("Spot Emas");
       }
     }
   } catch (e) { /* lanjut fallback Indodax */ }
 
-  if (Object.keys(quotes).length === 0) {
+  if (Object.keys(quotes).filter((k) => !isNonCryptoAssetWeb(k)).length === 0) {
     try {
       const resp = await fetch("https://indodax.com/api/summaries");
       if (resp.ok) {
@@ -5061,9 +5128,74 @@ async function fetchCryptoMarketQuotes({ force = false } = {}) {
     } catch (e) { /* abaikan bila offline */ }
   }
 
+  // Ambil harga live Saham IDX, IHSG, Saham AS & ETF via Vercel Serverless /api/market (Yahoo Finance v8)
+  try {
+    const yahooTargets = [];
+    const seenTk = new Set();
+    const addTarget = (meta) => {
+      if (!meta || !meta.yahooTicker || seenTk.has(meta.yahooTicker)) return;
+      seenTk.add(meta.yahooTicker);
+      yahooTargets.push(meta);
+    };
+    state.crypto.forEach((h) => {
+      if (!isNonCryptoAssetWeb(h.coinId)) return;
+      const m = window.CatalystCatalog ? window.CatalystCatalog.findNonCryptoMeta(h.coinId, h.symbol) : null;
+      addTarget(m);
+    });
+    ncCatalog.filter((c) => c.yahooTicker).slice(0, 14).forEach(addTarget);
+
+    if (yahooTargets.length > 0 && typeof window !== "undefined" && /^https?:/i.test(window.location.protocol)) {
+      const syms = yahooTargets.map((t) => t.yahooTicker).join(",");
+      const resp = await fetch(`/api/market?symbols=${encodeURIComponent(syms)}`);
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data && data.ok && data.quotes) {
+          const fx = Number(data.usdToIdr) > 10000 ? Number(data.usdToIdr) : (state.cryptoUsdIdr || 16200);
+          state.cryptoUsdIdr = fx;
+          yahooTargets.forEach((meta) => {
+            const q = data.quotes[meta.yahooTicker];
+            if (!q || !(Number(q.price) > 0)) return;
+            const toIdr = (q.currency === "IDR" || meta.category === "idx") ? 1 : fx;
+            quotes[meta.coinId] = {
+              coinId: meta.coinId,
+              symbol: meta.symbol,
+              name: meta.name,
+              priceIdr: Number(q.price) * toIdr,
+              change24hPct: Number(q.changePct) || 0,
+              high24hIdr: (Number(q.high) || Number(q.price)) * toIdr,
+              low24hIdr: (Number(q.low) || Number(q.price)) * toIdr,
+              source: "Yahoo Finance",
+            };
+          });
+          ncSources.push("Yahoo Finance");
+        }
+      }
+    }
+  } catch (e) { /* aman jika dijalankan lokal tanpa /api/market */ }
+
+  // Terapkan harga pasar manual tersimpan untuk Reksa Dana / Obligasi / Aset kustom
+  const manualPrices = loadNonCryptoManualPrices();
+  Object.keys(manualPrices).forEach((id) => {
+    const p = Number(manualPrices[id]);
+    if (p > 0 && !quotes[id]) {
+      const m = window.CatalystCatalog ? window.CatalystCatalog.findNonCryptoMeta(id) : null;
+      quotes[id] = {
+        coinId: id,
+        symbol: m ? m.symbol : id.toUpperCase(),
+        name: m ? m.name : id,
+        priceIdr: p,
+        change24hPct: 0,
+        high24hIdr: p,
+        low24hIdr: p,
+        source: "Manual",
+      };
+    }
+  });
+
   if (Object.keys(quotes).length > 0) {
     state.cryptoQuotes = { ...state.cryptoQuotes, ...quotes };
     state.cryptoSource = source;
+    if (ncSources.length) state.nonCryptoSource = [...new Set(ncSources)].join(" · ");
     state.cryptoLastFetch = Date.now();
     renderHeroTicker();
     if (state.page === "crypto") renderCrypto();
@@ -5072,13 +5204,17 @@ async function fetchCryptoMarketQuotes({ force = false } = {}) {
   return state.cryptoQuotes;
 }
 
-function cryptoTickerItems() {
+function cryptoTickerItems(mode = state.homeTickerMode) {
+  const isNonCrypto = mode === "non_crypto";
   const seen = new Set();
   const list = [];
-  const catalog = window.CatalystCatalog ? window.CatalystCatalog.POPULAR_CRYPTO_CATALOG : [];
+  const catalog = window.CatalystCatalog
+    ? (isNonCrypto ? (window.CatalystCatalog.POPULAR_NON_CRYPTO_CATALOG || []) : window.CatalystCatalog.POPULAR_CRYPTO_CATALOG)
+    : [];
 
-  // 1) Utamakan koin milik pengguna terlebih dahulu (jika ada)
+  // 1) Utamakan aset milik pengguna pada mode aktif terlebih dahulu
   state.crypto.forEach((h) => {
+    if (isNonCryptoAssetWeb(h.coinId) !== isNonCrypto) return;
     const id = String(h.coinId || "").toLowerCase();
     const meta = window.CatalystCatalog ? window.CatalystCatalog.findCryptoMeta(id, h.symbol) : null;
     const q = state.cryptoQuotes[id];
@@ -5097,10 +5233,10 @@ function cryptoTickerItems() {
     });
   });
 
-  // 2) Lengkapi dengan koin-koin teratas dari katalog agar ticker kaya & selalu penuh melingkar
-  const MAX_TICKER_COINS = 24;
+  // 2) Lengkapi dengan katalog teratas untuk mode aktif agar ticker penuh melingkar
+  const MAX_TICKER_ITEMS = 24;
   for (const c of catalog) {
-    if (list.length >= MAX_TICKER_COINS) break;
+    if (list.length >= MAX_TICKER_ITEMS) break;
     if (seen.has(c.coinId)) continue;
     const q = state.cryptoQuotes[c.coinId];
     if (!q || !(q.priceIdr > 0)) continue;
@@ -5117,27 +5253,39 @@ function cryptoTickerItems() {
   return list;
 }
 
+function fmtTickerItemPrice(it) {
+  if (it.coinId === "idx:ihsg") {
+    return Math.round(it.priceIdr).toLocaleString("id-ID");
+  }
+  return fmtCryptoTickerPrice(it.priceIdr);
+}
+
 function renderHeroTicker() {
+  const rowEl = document.getElementById("heroTickerRow");
+  const modeBtn = document.getElementById("heroTickerModeBtn");
   const el = document.getElementById("heroTicker");
   if (!el) return;
-  const items = cryptoTickerItems();
+  const isNonCrypto = state.homeTickerMode === "non_crypto";
+  if (modeBtn) {
+    modeBtn.textContent = isNonCrypto ? "📈 ▾" : "₿ ▾";
+    modeBtn.title = isNonCrypto ? "Ticker: Non-Crypto (ketuk untuk ganti ke Crypto)" : "Ticker: Crypto (ketuk untuk ganti ke Non-Crypto)";
+  }
+  const items = cryptoTickerItems(state.homeTickerMode);
   if (!items.length || state.businessMode) {
-    el.classList.add("hidden");
+    if (rowEl) rowEl.classList.add("hidden");
     el.innerHTML = "";
     delete el.dataset.tickerSig;
     return;
   }
 
-  // Pastikan 1 grup selalu cukup panjang untuk layar lebar (PC ultrawide sekalipun) agar tidak pernah terpotong separuh
   const minItemsPerGroup = 14;
   const repeatCount = items.length < minItemsPerGroup ? Math.ceil(minItemsPerGroup / items.length) : 1;
   const groupItems = [];
   for (let r = 0; r < repeatCount; r++) groupItems.push(...items);
 
-  const sig = `${repeatCount}:${items.map((it) => it.coinId).join(",")}`;
+  const sig = `${state.homeTickerMode}:${repeatCount}:${items.map((it) => it.coinId).join(",")}`;
   const existingTrack = el.querySelector(".hero-ticker-track");
   if (existingTrack && el.dataset.tickerSig === sig) {
-    // Update harga & persentase secara in-place supaya animasi marquee terus mengalir tanpa reset
     const byId = new Map(items.map((it) => [it.coinId, it]));
     el.querySelectorAll(".ticker-item[data-coin]").forEach((node) => {
       const it = byId.get(node.dataset.coin);
@@ -5145,61 +5293,68 @@ function renderHeroTicker() {
       const up = it.pct >= 0;
       const priceEl = node.querySelector(".ticker-price");
       const pctEl = node.querySelector(".ticker-pct");
-      if (priceEl) priceEl.textContent = fmtCryptoTickerPrice(it.priceIdr);
+      if (priceEl) priceEl.textContent = fmtTickerItemPrice(it);
       if (pctEl) {
         pctEl.textContent = `${up ? "▲ +" : "▼ "}${it.pct.toFixed(2).replace(".", ",")}%`;
         pctEl.className = `ticker-pct ${up ? "up" : "down"}`;
       }
     });
-    el.classList.remove("hidden");
+    if (rowEl) rowEl.classList.remove("hidden");
     return;
   }
 
   const groupHtml = groupItems.map((it) => {
     const up = it.pct >= 0;
     const pctStr = `${up ? "▲ +" : "▼ "}${it.pct.toFixed(2).replace(".", ",")}%`;
-    return `<span class="ticker-item" data-coin="${esc(it.coinId)}"><span class="ticker-dot" style="background:${esc(it.accent)}" aria-hidden="true"></span><span class="ticker-sym">${esc(it.symbol)}</span><span class="ticker-price">${esc(fmtCryptoTickerPrice(it.priceIdr))}</span><span class="ticker-pct ${up ? "up" : "down"}">${esc(pctStr)}</span></span><span class="ticker-sep" aria-hidden="true">•</span>`;
+    return `<span class="ticker-item" data-coin="${esc(it.coinId)}"><span class="ticker-dot" style="background:${esc(it.accent)}" aria-hidden="true"></span><span class="ticker-sym">${esc(it.symbol)}</span><span class="ticker-price">${esc(fmtTickerItemPrice(it))}</span><span class="ticker-pct ${up ? "up" : "down"}">${esc(pctStr)}</span></span><span class="ticker-sep" aria-hidden="true">•</span>`;
   }).join("");
 
-  // Kecepatan konstan ~3.3 detik per item sehingga mulus dan mudah dibaca di HP maupun PC
   const durationSec = Math.max(28, Math.round(groupItems.length * 3.3));
   el.dataset.tickerSig = sig;
-  el.classList.remove("hidden");
+  if (rowEl) rowEl.classList.remove("hidden");
   el.innerHTML = `<div class="hero-ticker-track" style="--ticker-duration:${durationSec}s"><div class="hero-ticker-group">${groupHtml}</div><div class="hero-ticker-group" aria-hidden="true">${groupHtml}</div></div>`;
 }
 
-function cryptoPortfolioTotals() {
+function cryptoPortfolioTotals(mode = null) {
   let totalValue = 0;
   let totalCost = 0;
+  let count = 0;
+  const manualPrices = loadNonCryptoManualPrices();
   state.crypto.forEach((h) => {
+    const isNc = isNonCryptoAssetWeb(h.coinId);
+    if (mode === "crypto" && isNc) return;
+    if (mode === "non_crypto" && !isNc) return;
     const q = state.cryptoQuotes[h.coinId];
-    const price = q && q.priceIdr > 0 ? q.priceIdr : h.avgBuyPriceIdr;
+    const manualP = Number(manualPrices[String(h.coinId || "").toLowerCase()]) || 0;
+    const price = q && q.priceIdr > 0 ? q.priceIdr : (manualP > 0 ? manualP : h.avgBuyPriceIdr);
     totalValue += h.quantity * price;
     totalCost += h.quantity * h.avgBuyPriceIdr;
+    if (h.quantity > 0) count++;
   });
   const pnl = totalValue - totalCost;
   const pnlPct = totalCost > 0 ? (pnl / totalCost) * 100 : 0;
-  return { totalValue, totalCost, pnl, pnlPct };
+  return { totalValue, totalCost, pnl, pnlPct, count };
 }
 
 function renderMoneyCryptoSummary() {
   const el = document.getElementById("moneyCryptoSummary");
   if (!el) return;
-  const { totalValue, pnl, pnlPct } = cryptoPortfolioTotals();
-  if (!state.crypto.length) {
-    el.innerHTML = `<div class="hint">Belum ada aset crypto dicatat. Klik <b>Buka ›</b> untuk pantau harga live &amp; tambah aset.</div>`;
+  const cr = cryptoPortfolioTotals("crypto");
+  const nc = cryptoPortfolioTotals("non_crypto");
+  if (cr.count === 0 && nc.count === 0) {
+    el.innerHTML = `<div class="hint">Belum ada aset investasi dicatat. Pilih <b>₿ Crypto ›</b> atau <b>📈 Non-Crypto ›</b> untuk pantau harga live &amp; tambah aset.</div>`;
     return;
   }
-  const up = pnl >= 0;
   el.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-      <div>
-        <div style="font-size:12px;color:var(--muted);font-weight:700">${state.crypto.length} aset · Total Nilai</div>
-        <div style="font-size:19px;font-weight:900">${esc(fmtRp(totalValue))}</div>
-      </div>
-      <div class="crypto-pnl ${up ? "up" : "down"}" style="font-size:13px">
-        ${up ? "▲ +" : "▼ "}${esc(fmtRp(Math.abs(pnl)))} (${up ? "+" : ""}${pnlPct.toFixed(1)}%)
-      </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <button type="button" data-open-invest="crypto" style="text-align:left;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--surface-2);cursor:pointer">
+        <div style="font-size:11.5px;color:var(--muted);font-weight:700">₿ Crypto (${cr.count})</div>
+        <div style="font-size:16px;font-weight:900;color:var(--ink);margin-top:2px">${esc(fmtRp(cr.totalValue))}</div>
+      </button>
+      <button type="button" data-open-invest="non_crypto" style="text-align:left;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--surface-2);cursor:pointer">
+        <div style="font-size:11.5px;color:var(--muted);font-weight:700">📈 Non-Crypto (${nc.count})</div>
+        <div style="font-size:16px;font-weight:900;color:var(--ink);margin-top:2px">${esc(fmtRp(nc.totalValue))}</div>
+      </button>
     </div>`;
 }
 
@@ -5224,22 +5379,58 @@ async function fetchCryptoChartWeb(coinId, days = 1) {
   if (hit && Date.now() - hit.at < 90000 && hit.points.length >= 2) return hit.points;
 
   let points = [];
-  try {
-    const resp = await fetch(`https://api.coingecko.com/api/v3/coins/${encodeURIComponent(coinId)}/market_chart?vs_currency=idr&days=${encodeURIComponent(days)}`);
-    if (resp.ok) {
-      const data = await resp.json();
-      const raw = Array.isArray(data && data.prices) ? data.prices : [];
-      const clean = raw
-        .filter((p) => Array.isArray(p) && p.length >= 2 && Number(p[0]) > 0 && Number(p[1]) > 0)
-        .map((p) => ({ ts: Number(p[0]), price: Number(p[1]) }));
-      if (clean.length > 96) {
-        const step = (clean.length - 1) / 95;
-        for (let i = 0; i < 96; i++) points.push(clean[Math.round(i * step)]);
-      } else {
-        points = clean;
-      }
+  const isNc = isNonCryptoAssetWeb(coinId);
+  if (isNc) {
+    const ncMeta = window.CatalystCatalog ? window.CatalystCatalog.findNonCryptoMeta(coinId) : null;
+    if (ncMeta && ncMeta.coingeckoMetalId) {
+      try {
+        const resp = await fetch(`https://api.coingecko.com/api/v3/coins/${encodeURIComponent(ncMeta.coingeckoMetalId)}/market_chart?vs_currency=idr&days=${encodeURIComponent(days)}`);
+        if (resp.ok) {
+          const data = await resp.json();
+          const raw = Array.isArray(data && data.prices) ? data.prices : [];
+          const mult = Number(ncMeta.metalSpread) || 1.0;
+          const clean = raw
+            .filter((p) => Array.isArray(p) && p.length >= 2 && Number(p[0]) > 0 && Number(p[1]) > 0)
+            .map((p) => ({ ts: Number(p[0]), price: (Number(p[1]) / GRAMS_PER_TROY_OZ) * mult }));
+          if (clean.length > 96) {
+            const step = (clean.length - 1) / 95;
+            for (let i = 0; i < 96; i++) points.push(clean[Math.round(i * step)]);
+          } else {
+            points = clean;
+          }
+        }
+      } catch (e) { /* fallback */ }
+    } else if (ncMeta && ncMeta.yahooTicker && typeof window !== "undefined" && /^https?:/i.test(window.location.protocol)) {
+      try {
+        const resp = await fetch(`/api/market?chart=${encodeURIComponent(ncMeta.yahooTicker)}&days=${encodeURIComponent(days)}`);
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data && data.ok && Array.isArray(data.points) && data.points.length >= 2) {
+            const fx = state.cryptoUsdIdr || 16200;
+            const toIdr = (data.currency === "IDR" || ncMeta.category === "idx") ? 1 : fx;
+            points = data.points.map((p) => ({ ts: Number(p.ts), price: Number(p.price) * toIdr }));
+          }
+        }
+      } catch (e) { /* fallback */ }
     }
-  } catch (e) { /* lanjut fallback */ }
+  } else {
+    try {
+      const resp = await fetch(`https://api.coingecko.com/api/v3/coins/${encodeURIComponent(coinId)}/market_chart?vs_currency=idr&days=${encodeURIComponent(days)}`);
+      if (resp.ok) {
+        const data = await resp.json();
+        const raw = Array.isArray(data && data.prices) ? data.prices : [];
+        const clean = raw
+          .filter((p) => Array.isArray(p) && p.length >= 2 && Number(p[0]) > 0 && Number(p[1]) > 0)
+          .map((p) => ({ ts: Number(p[0]), price: Number(p[1]) }));
+        if (clean.length > 96) {
+          const step = (clean.length - 1) / 95;
+          for (let i = 0; i < 96; i++) points.push(clean[Math.round(i * step)]);
+        } else {
+          points = clean;
+        }
+      }
+    } catch (e) { /* lanjut fallback */ }
+  }
 
   if (points.length < 2) {
     const q = state.cryptoQuotes[coinId];
@@ -5268,37 +5459,79 @@ async function fetchCryptoChartWeb(coinId, days = 1) {
 }
 
 function renderCrypto() {
-  const { totalValue, pnl, pnlPct } = cryptoPortfolioTotals();
+  const mode = state.investMode === "non_crypto" ? "non_crypto" : "crypto";
+  const isNc = mode === "non_crypto";
+  const { totalValue, pnl, pnlPct, count } = cryptoPortfolioTotals(mode);
+  const labelEl = document.getElementById("cryptoPortfolioLabel");
   const totalEl = document.getElementById("cryptoTotalIdr");
   const pnlEl = document.getElementById("cryptoPnlBadge");
   const cntEl = document.getElementById("cryptoCountBadge");
   const srcEl = document.getElementById("cryptoSourceSub");
   const rateEl = document.getElementById("cryptoRateLabel");
+  const searchEl = document.getElementById("cryptoSearch");
+  const marketHeadEl = document.getElementById("cryptoMarketHeading");
+  const catBarEl = document.getElementById("nonCryptoCatBar");
 
+  document.querySelectorAll("[data-invest-mode]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.investMode === mode);
+  });
+  document.querySelectorAll("[data-home-ticker]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.homeTicker === state.homeTickerMode);
+  });
+
+  if (labelEl) labelEl.textContent = isNc ? "Nilai Portofolio Non-Crypto" : "Nilai Portofolio Crypto";
   if (totalEl) totalEl.textContent = fmtRp(totalValue);
   if (pnlEl) {
     const up = pnl >= 0;
-    pnlEl.className = `crypto-pnl-inline ${state.crypto.length > 0 ? (up ? "up" : "down") : ""}`;
-    pnlEl.textContent = state.crypto.length > 0
+    pnlEl.className = `crypto-pnl-inline ${count > 0 ? (up ? "up" : "down") : ""}`;
+    pnlEl.textContent = count > 0
       ? `${up ? "+" : "-"}${fmtRp(Math.abs(pnl))} (${up ? "+" : ""}${pnlPct.toFixed(2)}%)`
       : "Belum ada PnL";
   }
-  if (cntEl) cntEl.textContent = `${state.crypto.length} aset`;
-  if (srcEl) srcEl.textContent = state.cryptoSource ? `${state.cryptoSource} · IDR` : "CoinGecko · Indodax IDR";
+  if (cntEl) cntEl.textContent = `${count} aset`;
+  if (srcEl) {
+    srcEl.textContent = isNc
+      ? (state.nonCryptoSource ? `${state.nonCryptoSource} · IDR` : "Emas · Saham IDX/AS · Reksa Dana")
+      : (state.cryptoSource ? `${state.cryptoSource} · IDR` : "CoinGecko · Indodax IDR");
+  }
   if (rateEl) rateEl.textContent = state.cryptoLastFetch ? "Update " + new Date(state.cryptoLastFetch).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) : "";
+  if (searchEl) searchEl.placeholder = isNc ? "Cari EMAS, BBCA, BBRI, AAPL, NVDA, RDPU, SBN..." : "Cari BTC, ETH, SOL, XRP, HYPE, PEPE...";
+  if (marketHeadEl) marketHeadEl.textContent = isNc ? "Instrumen Non-Crypto (IDR)" : "Harga Pasar Crypto (IDR)";
+
+  if (catBarEl) {
+    if (isNc) {
+      const cats = window.CatalystCatalog ? (window.CatalystCatalog.NON_CRYPTO_CATEGORIES || []) : [];
+      catBarEl.classList.remove("hidden");
+      catBarEl.innerHTML = cats.map((c) => `<button type="button" class="inv-cat-chip ${state.nonCryptoCat === c.id ? "active" : ""}" data-nc-cat="${esc(c.id)}">${esc(c.label)}</button>`).join("");
+    } else {
+      catBarEl.classList.add("hidden");
+      catBarEl.innerHTML = "";
+    }
+  }
 
   const qText = (state.cryptoSearch || "").trim().toLowerCase();
   const holdingsEl = document.getElementById("cryptoHoldingsList");
   const marketEl = document.getElementById("cryptoMarketList");
   if (!holdingsEl || !marketEl) return;
 
-  const myRows = state.crypto.filter((h) => !qText || h.symbol.toLowerCase().includes(qText) || h.name.toLowerCase().includes(qText));
+  const manualPrices = loadNonCryptoManualPrices();
+  const myRows = state.crypto.filter((h) => {
+    if (isNonCryptoAssetWeb(h.coinId) !== isNc) return false;
+    if (isNc && state.nonCryptoCat !== "all") {
+      const c = window.CatalystCatalog ? window.CatalystCatalog.nonCryptoCategoryOf(h.coinId) : "custom";
+      if (c !== state.nonCryptoCat) return false;
+    }
+    return !qText || h.symbol.toLowerCase().includes(qText) || h.name.toLowerCase().includes(qText);
+  });
+
   holdingsEl.innerHTML = myRows.length === 0
-    ? emptyState("🪙", qText ? "Tidak ada aset yang cocok." : "Belum ada aset crypto tersimpan.", `<br><button class="btn btn-primary btn-sm" type="button" data-action="add-crypto">+ Tambah Aset</button>`)
+    ? emptyState(isNc ? "📈" : "🪙", qText ? "Tidak ada aset yang cocok." : (isNc ? "Belum ada aset Non-Crypto tersimpan." : "Belum ada aset crypto tersimpan."), `<br><button class="btn btn-primary btn-sm" type="button" data-action="add-crypto">+ Tambah Aset</button>`)
     : myRows.map((h) => {
         const meta = window.CatalystCatalog ? window.CatalystCatalog.findCryptoMeta(h.coinId, h.symbol) : null;
+        const unit = window.CatalystCatalog ? window.CatalystCatalog.unitOfAsset(h.coinId, h.symbol) : h.symbol;
         const quote = state.cryptoQuotes[h.coinId];
-        const price = quote && quote.priceIdr > 0 ? quote.priceIdr : h.avgBuyPriceIdr;
+        const manualP = Number(manualPrices[String(h.coinId || "").toLowerCase()]) || 0;
+        const price = quote && quote.priceIdr > 0 ? quote.priceIdr : (manualP > 0 ? manualP : h.avgBuyPriceIdr);
         const val = h.quantity * price;
         const cost = h.quantity * h.avgBuyPriceIdr;
         const hpnl = val - cost;
@@ -5306,10 +5539,10 @@ function renderCrypto() {
         const accent = meta ? meta.accent : "#475569";
         return `
           <button type="button" class="crypto-row" data-crypto-open="${esc(h.coinId)}">
-            <span class="crypto-badge" style="background:${accent}1A;color:${accent}">${esc(h.symbol.slice(0, 4))}</span>
+            <span class="crypto-badge" style="background:${accent}1A;color:${accent}">${esc(h.symbol.slice(0, 5))}</span>
             <div class="crypto-meta">
               <b>${esc(h.name || h.symbol)}</b>
-              <small>${h.quantity} ${esc(h.symbol)} · Avg ${esc(fmtCryptoRp(h.avgBuyPriceIdr))}</small>
+              <small>${h.quantity} ${esc(unit)} · Avg ${esc(fmtCryptoRp(h.avgBuyPriceIdr))}</small>
             </div>
             <div class="crypto-right">
               <div class="crypto-val">${esc(fmtRp(val))}</div>
@@ -5318,23 +5551,31 @@ function renderCrypto() {
           </button>`;
       }).join("");
 
-  const catalog = window.CatalystCatalog ? window.CatalystCatalog.POPULAR_CRYPTO_CATALOG : [];
-  const marketRows = catalog.filter((c) => !qText || c.symbol.toLowerCase().includes(qText) || c.name.toLowerCase().includes(qText));
+  const catalog = window.CatalystCatalog
+    ? (isNc ? (window.CatalystCatalog.POPULAR_NON_CRYPTO_CATALOG || []) : window.CatalystCatalog.POPULAR_CRYPTO_CATALOG)
+    : [];
+  const marketRows = catalog.filter((c) => {
+    if (isNc && state.nonCryptoCat !== "all" && c.category !== state.nonCryptoCat) return false;
+    return !qText || c.symbol.toLowerCase().includes(qText) || c.name.toLowerCase().includes(qText);
+  });
   marketEl.innerHTML = marketRows.map((c) => {
     const q = state.cryptoQuotes[c.coinId];
     const price = q ? q.priceIdr : 0;
     const pct = q ? q.change24hPct : 0;
     const up = pct >= 0;
+    const priceText = price > 0
+      ? (c.coinId === "idx:ihsg" ? Math.round(price).toLocaleString("id-ID") : fmtCryptoRp(price))
+      : (isNc && !c.yahooTicker && !c.coingeckoMetalId ? "Manual" : "—");
     return `
       <button type="button" class="crypto-row" data-crypto-open="${esc(c.coinId)}">
-        <span class="crypto-badge" style="background:${c.accent}1A;color:${c.accent}">${esc(c.symbol.slice(0, 4))}</span>
+        <span class="crypto-badge" style="background:${c.accent}1A;color:${c.accent}">${esc(c.symbol.slice(0, 5))}</span>
         <div class="crypto-meta">
           <b>${esc(c.name)}</b>
-          <small>${esc(c.symbol)}${q && q.source ? ` · ${esc(q.source)}` : ""}</small>
+          <small>${esc(c.symbol)}${c.unit ? ` / ${esc(c.unit)}` : ""}${q && q.source ? ` · ${esc(q.source)}` : ""}</small>
         </div>
         <div class="crypto-right">
-          <div class="crypto-val">${price > 0 ? esc(fmtCryptoRp(price)) : "—"}</div>
-          <div class="crypto-pnl ${up ? "up" : "down"}">${price > 0 ? `${up ? "+" : ""}${pct.toFixed(2)}%` : "Grafik ›"}</div>
+          <div class="crypto-val">${esc(priceText)}</div>
+          <div class="crypto-pnl ${up ? "up" : "down"}">${price > 0 ? `${up ? "+" : ""}${pct.toFixed(2)}%` : "Detail ›"}</div>
         </div>
       </button>`;
   }).join("");
@@ -5616,52 +5857,99 @@ function openCryptoDetailSheet(coinId) {
 
 function openCryptoForm(item = null, presetCoinId = null) {
   const isEdit = !!item;
-  const catalog = window.CatalystCatalog ? window.CatalystCatalog.POPULAR_CRYPTO_CATALOG : [];
+  const isNc = item
+    ? isNonCryptoAssetWeb(item.coinId)
+    : (presetCoinId ? isNonCryptoAssetWeb(presetCoinId) : state.investMode === "non_crypto");
+  const catalog = window.CatalystCatalog
+    ? (isNc ? (window.CatalystCatalog.POPULAR_NON_CRYPTO_CATALOG || []) : window.CatalystCatalog.POPULAR_CRYPTO_CATALOG)
+    : [];
   const preset = presetCoinId ? catalog.find((c) => c.coinId === presetCoinId) : null;
+  const defaultItem = isNc
+    ? { coinId: "gold:xau_gram", symbol: "EMAS", name: "Emas Dunia (per gram)" }
+    : { coinId: "bitcoin", symbol: "BTC", name: "Bitcoin" };
   const seed = item || (preset ? { coinId: preset.coinId, symbol: preset.symbol, name: preset.name, quantity: 0, avgBuyPriceIdr: (state.cryptoQuotes[preset.coinId] || {}).priceIdr || 0, catatan: "" } : null);
   const f = {
     id: item ? item.id : uuid(),
-    coinId: seed ? seed.coinId : "bitcoin",
-    symbol: seed ? seed.symbol : "BTC",
-    name: seed ? seed.name : "Bitcoin",
+    coinId: seed ? seed.coinId : defaultItem.coinId,
+    symbol: seed ? seed.symbol : defaultItem.symbol,
+    name: seed ? seed.name : defaultItem.name,
   };
   const liveQuote = state.cryptoQuotes[f.coinId];
+  const manualMap = loadNonCryptoManualPrices();
   const initBuy = seed && seed.avgBuyPriceIdr > 0 ? seed.avgBuyPriceIdr : (liveQuote ? liveQuote.priceIdr : 0);
+  const initCurPrice = (liveQuote && liveQuote.priceIdr > 0) ? liveQuote.priceIdr : (Number(manualMap[f.coinId.toLowerCase()]) || initBuy);
+  const unitLbl = window.CatalystCatalog ? window.CatalystCatalog.unitOfAsset(f.coinId, f.symbol) : f.symbol;
 
   const html = `
     <form class="form" id="cryptoForm" novalidate>
-      <label class="field"><span class="field-label">Pilih Koin</span>
+      <label class="field"><span class="field-label">${isNc ? "Pilih Instrumen Non-Crypto" : "Pilih Koin"}</span>
         <select id="crCoin" ${isEdit ? "disabled" : ""}>
           ${catalog.map((c) => `<option value="${esc(c.coinId)}" ${c.coinId === f.coinId ? "selected" : ""}>${esc(c.symbol)} — ${esc(c.name)}</option>`).join("")}
+          ${isNc && !isEdit ? `<option value="__custom__">+ Aset Non-Crypto Kustom (Reksa Dana / SBN / Saham Lain)</option>` : ""}
         </select>
       </label>
+      ${isNc && !isEdit ? `
+      <div id="crCustomWrap" class="hidden" style="display:grid;gap:8px;padding:10px;border-radius:12px;background:var(--surface-2);border:1px solid var(--line)">
+        <label class="field"><span class="field-label">Kategori Aset</span>
+          <select id="crCustomCat">
+            <option value="mf">Reksa Dana</option>
+            <option value="bond">Obligasi / SBN</option>
+            <option value="gold">Emas / Logam Mulia</option>
+            <option value="idx">Saham IDX (live Yahoo .JK)</option>
+            <option value="us">Saham AS (live Yahoo)</option>
+            <option value="nc">Investasi Lainnya</option>
+          </select>
+        </label>
+        <div class="row-2">
+          <label class="field"><span class="field-label">Nama Instrumen</span>
+            <input type="text" id="crCustomName" placeholder="Mis. Sucorinvest MMF" /></label>
+          <label class="field"><span class="field-label">Kode / Simbol</span>
+            <input type="text" id="crCustomSym" maxlength="8" placeholder="SMMF / BBTN" /></label>
+        </div>
+      </div>` : ""}
       <div class="row-2">
-        <label class="field"><span class="field-label">Jumlah Koin (${esc(f.symbol)})</span>
-          <input type="number" step="any" min="0" id="crQty" value="${seed && seed.quantity > 0 ? seed.quantity : ""}" placeholder="0.015" required /></label>
-        ${amountFieldHtml("crBuy", initBuy, "Harga Beli Rata2 / Koin (Rp)")}
+        <label class="field"><span class="field-label" id="crQtyLabel">Jumlah (${esc(unitLbl)})</span>
+          <input type="number" step="any" min="0" id="crQty" value="${seed && seed.quantity > 0 ? seed.quantity : ""}" placeholder="${isNc ? "10" : "0.015"}" required /></label>
+        ${amountFieldHtml("crBuy", initBuy, "Harga Beli Rata2 (Rp)")}
       </div>
+      ${isNc ? amountFieldHtml("crCurPrice", initCurPrice, "Harga Pasar / NAV Saat Ini (Rp, opsional)") : ""}
       <label class="field"><span class="field-label">Catatan (opsional)</span>
-        <input type="text" id="crNote" maxlength="120" value="${esc(seed ? seed.catatan : "")}" placeholder="Mis. Indodax / Binance / Cold Wallet" /></label>
+        <input type="text" id="crNote" maxlength="120" value="${esc(seed ? seed.catatan : "")}" placeholder="${isNc ? "Mis. Bibit / Stockbit / Antam / Pluang" : "Mis. Indodax / Binance / Cold Wallet"}" /></label>
       <div class="form-error" role="alert"></div>
       <div class="form-actions">
         ${isEdit ? `<button type="button" class="btn btn-danger-soft" id="crDel"><svg class="ico"><use href="#i-trash"/></svg>Hapus</button>` : ""}
-        <button type="submit" class="btn btn-primary" id="crSave">${isEdit ? "Simpan Perubahan" : "Simpan Aset 🪙"}</button>
+        <button type="submit" class="btn btn-primary" id="crSave">${isEdit ? "Simpan Perubahan" : (isNc ? "Simpan Non-Crypto 📈" : "Simpan Aset 🪙")}</button>
       </div>
     </form>`;
 
-  openSheet(isEdit ? `Edit ${f.symbol} 🪙` : "Tambah Aset Crypto 🪙", html, (body) => {
+  openSheet(isEdit ? `Edit ${f.symbol}` : (isNc ? "Tambah Investasi Non-Crypto 📈" : "Tambah Aset Crypto 🪙"), html, (body) => {
     const form = body.querySelector("#cryptoForm");
     const buyInput = body.querySelector("#crBuy");
+    const curInput = body.querySelector("#crCurPrice");
     const coinSel = body.querySelector("#crCoin");
+    const customWrap = body.querySelector("#crCustomWrap");
+    const qtyLabel = body.querySelector("#crQtyLabel");
     bindAmountInput(buyInput);
+    if (curInput) bindAmountInput(curInput);
 
     if (coinSel && !isEdit) {
       coinSel.addEventListener("change", () => {
+        if (coinSel.value === "__custom__") {
+          if (customWrap) customWrap.classList.remove("hidden");
+          if (qtyLabel) qtyLabel.textContent = "Jumlah (unit)";
+          return;
+        }
+        if (customWrap) customWrap.classList.add("hidden");
         const meta = catalog.find((c) => c.coinId === coinSel.value);
         if (!meta) return;
         f.coinId = meta.coinId; f.symbol = meta.symbol; f.name = meta.name;
+        const u = window.CatalystCatalog ? window.CatalystCatalog.unitOfAsset(meta.coinId, meta.symbol) : meta.symbol;
+        if (qtyLabel) qtyLabel.textContent = `Jumlah (${u})`;
         const q = state.cryptoQuotes[meta.coinId];
-        if (q && q.priceIdr > 0) buyInput.value = formatAmountText(q.priceIdr);
+        if (q && q.priceIdr > 0) {
+          buyInput.value = formatAmountText(q.priceIdr);
+          if (curInput) curInput.value = formatAmountText(q.priceIdr);
+        }
       });
     }
 
@@ -5673,7 +5961,7 @@ function openCryptoForm(item = null, presetCoinId = null) {
           await withBusy(e.currentTarget, "Menghapus...", async () => { ensureOnline(); await api.cryptoDelete(item.id); });
           removeById(state.crypto, item.id);
           closeSheet();
-          toast("Aset crypto dihapus 🗑️");
+          toast("Aset investasi dihapus 🗑️");
           commitLocal();
         } catch (err) { setFormError(form, err.message); }
       });
@@ -5682,9 +5970,21 @@ function openCryptoForm(item = null, presetCoinId = null) {
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       setFormError(form, "");
+      if (isNc && !isEdit && coinSel && coinSel.value === "__custom__") {
+        const cCat = (body.querySelector("#crCustomCat") || {}).value || "nc";
+        const cName = String((body.querySelector("#crCustomName") || {}).value || "").trim();
+        const cSymRaw = String((body.querySelector("#crCustomSym") || {}).value || "").trim().toUpperCase().replace(/[^A-Z0-9._-]/g, "").slice(0, 8);
+        if (!cName && !cSymRaw) return setFormError(form, "Isi nama atau kode instrumen terlebih dahulu.");
+        const sym = cSymRaw || cName.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 5) || "ASET";
+        const slug = sym.toLowerCase();
+        f.coinId = `${cCat}:${slug}`;
+        f.symbol = sym;
+        f.name = cName || sym;
+      }
       const qty = Number(String(body.querySelector("#crQty").value || "").replace(",", "."));
       const buy = readAmount(buyInput);
-      if (!(qty > 0)) return setFormError(form, "Jumlah koin harus lebih dari 0.");
+      const curP = curInput ? readAmount(curInput) : 0;
+      if (!(qty > 0)) return setFormError(form, "Jumlah aset harus lebih dari 0.");
       const record = {
         id: f.id,
         coinId: f.coinId,
@@ -5698,11 +5998,23 @@ function openCryptoForm(item = null, presetCoinId = null) {
         alertEnabled: item ? item.alertEnabled : false,
       };
       try {
+        if (isNc && curP > 0) {
+          saveNonCryptoManualPrice(f.coinId, curP);
+          if (!state.cryptoQuotes[f.coinId] || state.cryptoQuotes[f.coinId].source === "Manual") {
+            state.cryptoQuotes[f.coinId] = {
+              coinId: f.coinId, symbol: f.symbol, name: f.name,
+              priceIdr: curP, change24hPct: 0, high24hIdr: curP, low24hIdr: curP, source: "Manual",
+            };
+          }
+        }
         await withBusy(body.querySelector("#crSave"), "Menyimpan...", async () => { ensureOnline(); await api.cryptoUpsert(record); });
         upsertById(state.crypto, normalizeCrypto(record));
         closeSheet();
-        toast("Aset crypto tersimpan 🪙");
+        toast(isNc ? "Aset Non-Crypto tersimpan 📈" : "Aset crypto tersimpan 🪙");
         commitLocal();
+        if (isNc && (f.coinId.startsWith("idx:") || f.coinId.startsWith("us:"))) {
+          fetchCryptoMarketQuotes({ force: true });
+        }
       } catch (err) { setFormError(form, err.message); }
     });
   });
@@ -12141,6 +12453,28 @@ function bindEvents() {
       if (d.add === "envelope") return state.envTab === "out" ? openGiftForm() : openEnvelopeForm();
       return openTxForm({ tipe: d.add });
     }
+    if (d.investMode) {
+      state.investMode = d.investMode === "non_crypto" ? "non_crypto" : "crypto";
+      state.cryptoSearch = "";
+      const s = document.getElementById("cryptoSearch");
+      if (s) s.value = "";
+      return renderCrypto();
+    }
+    if (d.openInvest) {
+      state.investMode = d.openInvest === "non_crypto" ? "non_crypto" : "crypto";
+      return goTo("crypto");
+    }
+    if (d.homeTicker) {
+      saveHomeTickerMode(d.homeTicker);
+      renderHeroTicker();
+      if (state.page === "crypto") renderCrypto();
+      toast(`Ticker Beranda: ${state.homeTickerMode === "non_crypto" ? "Non-Crypto 📈" : "Crypto ₿"}`);
+      return;
+    }
+    if (d.ncCat) {
+      state.nonCryptoCat = d.ncCat;
+      return renderCrypto();
+    }
     if (d.cryptoOpen) return openCryptoDetailSheet(d.cryptoOpen);
     if (d.cryptoEdit) { const item = state.crypto.find((x) => x.id === d.cryptoEdit); return item && openCryptoForm(item); }
     if (d.cryptoAddCoin) return openCryptoForm(null, d.cryptoAddCoin);
@@ -12205,6 +12539,17 @@ function bindEvents() {
       case "money-order": return openMoneyOrderSheet();
       case "add": return openAddMenu();
       case "add-account": return openAddAccountCatalogSheet();
+      case "toggle-home-ticker": {
+        const next = state.homeTickerMode === "non_crypto" ? "crypto" : "non_crypto";
+        saveHomeTickerMode(next);
+        renderHeroTicker();
+        if (state.page === "crypto") renderCrypto();
+        return;
+      }
+      case "open-home-ticker": {
+        state.investMode = state.homeTickerMode === "non_crypto" ? "non_crypto" : "crypto";
+        return goTo("crypto");
+      }
       case "add-crypto": return openCryptoForm();
       case "refresh-crypto": {
         const btn = document.getElementById("cryptoRefreshBtn");

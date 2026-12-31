@@ -1,7 +1,7 @@
 {
-  "versionCode": 38,
-  "versionName": "3.9.12",
-  "apkUrl": "https://raw.githubusercontent.com/bobby175/FileApk/main/Catalyst/Catalyst-v3.9.12-release.apk",
-  "releaseNotes": "Update v3.9.12: Notifikasi Tarik Tunai ATM (Krom Bank, BCA, Mandiri, BRI, BNI, e-wallet) & perintah suara tarik tunai kini otomatis tercatat sebagai Transfer perpindahan saldo (<Bank/Dompet> → Tunai), sementara kode tarik tunai tanpa kartu tetap terblokir.",
-  "publishedAt": "2026-12-30"
+  "versionCode": 39,
+  "versionName": "3.9.13",
+  "apkUrl": "https://raw.githubusercontent.com/bobby175/FileApk/main/Catalyst/Catalyst-v3.9.13-release.apk",
+  "releaseNotes": "Update v3.9.13: Tambah Investasi Non-Crypto (Emas/Perak per gram, Saham IDX, IHSG, Saham AS/ETF, Reksa Dana, Obligasi/SBN, & Aset Kustom) satu layar dengan Crypto pada menu terpisah, plus pemilih tampilan ticker Beranda (Crypto atau Non-Crypto) di Android & Web.",
+  "publishedAt": "2026-12-31"
 }

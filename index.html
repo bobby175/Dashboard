@@ -400,7 +400,10 @@
                         <div class="pill-mom" id="kpiExpenseMom">Bulan ini</div>
                     </div>
                 </div>
-                <div class="hero-ticker hidden" id="heroTicker" data-goto="crypto" role="button" tabindex="0" aria-label="Buka Portofolio Crypto"></div>
+                <div class="hero-ticker-row hidden" id="heroTickerRow">
+                    <button class="hero-ticker-toggle" id="heroTickerModeBtn" type="button" data-action="toggle-home-ticker" aria-label="Ganti ticker Crypto atau Non-Crypto" title="Ganti tampilan ticker: Crypto / Non-Crypto">₿ ▾</button>
+                    <div class="hero-ticker" id="heroTicker" data-action="open-home-ticker" role="button" tabindex="0" aria-label="Buka Investasi"></div>
+                </div>
                 <div class="hero-status" id="status" aria-live="polite"></div>
             </header>
 
@@ -709,10 +712,13 @@
                 <section class="card span-2" id="moneyCryptoCard" data-money-sec="crypto">
                     <div class="card-head">
                         <div>
-                            <h2>🪙 Portofolio Crypto</h2>
-                            <p class="card-sub">Pantau nilai koin IDR secara live (CoinGecko + Indodax) &amp; sinkron Sheet.</p>
+                            <h2>📈 Investasi &amp; Crypto</h2>
+                            <p class="card-sub">Portofolio Crypto, Emas, Saham IDX/AS, Reksa Dana &amp; Obligasi sinkron Sheet.</p>
                         </div>
-                        <button class="btn btn-soft btn-sm" type="button" data-goto="crypto">Buka ›</button>
+                        <div style="display:flex;gap:6px;flex-wrap:wrap">
+                            <button class="btn btn-soft btn-sm" type="button" data-open-invest="crypto">₿ Crypto ›</button>
+                            <button class="btn btn-soft btn-sm" type="button" data-open-invest="non_crypto">📈 Non-Crypto ›</button>
+                        </div>
                     </div>
                     <div id="moneyCryptoSummary"></div>
                 </section>
@@ -729,25 +735,29 @@
             </div>
         </section>
 
-        <!-- CRYPTO PORTFOLIO -->
+        <!-- INVESTASI (CRYPTO & NON-CRYPTO) -->
         <section class="page hidden" id="page-crypto" data-page="crypto">
             <header class="crypto-header">
                 <div class="crypto-header-top">
                     <div>
-                        <h1 class="crypto-header-title">Crypto</h1>
+                        <h1 class="crypto-header-title">Investasi</h1>
                         <div class="crypto-header-sub" id="cryptoSourceSub">CoinGecko · Indodax IDR</div>
                     </div>
                     <div class="crypto-header-actions">
                         <button class="crypto-icon-btn" type="button" data-action="refresh-crypto" id="cryptoRefreshBtn" aria-label="Perbarui harga" title="Perbarui harga">
                             <svg class="ico"><use href="#i-refresh"/></svg>
                         </button>
-                        <button class="crypto-icon-btn primary" type="button" data-action="add-crypto" aria-label="Tambah Aset Crypto" title="Tambah Aset Crypto">
+                        <button class="crypto-icon-btn primary" type="button" data-action="add-crypto" aria-label="Tambah Aset Investasi" title="Tambah Aset Investasi">
                             <svg class="ico"><use href="#i-plus"/></svg>
                         </button>
                     </div>
                 </div>
+                <div class="inv-menu-switch" id="invMenuSwitch" role="tablist" aria-label="Pilih menu Investasi">
+                    <button type="button" class="inv-menu-btn active" data-invest-mode="crypto" role="tab">₿ Crypto</button>
+                    <button type="button" class="inv-menu-btn" data-invest-mode="non_crypto" role="tab">📈 Non-Crypto</button>
+                </div>
                 <div class="crypto-portfolio-summary">
-                    <div class="crypto-portfolio-label">Nilai Portofolio</div>
+                    <div class="crypto-portfolio-label" id="cryptoPortfolioLabel">Nilai Portofolio Crypto</div>
                     <div class="crypto-portfolio-val" id="cryptoTotalIdr">—</div>
                     <div class="crypto-portfolio-meta">
                         <span class="crypto-pnl-inline" id="cryptoPnlBadge">PnL: —</span>
@@ -755,18 +765,26 @@
                         <span class="crypto-count-inline" id="cryptoCountBadge">0 aset</span>
                     </div>
                 </div>
+                <div class="inv-ticker-pref" id="homeTickerPicker">
+                    <span>Tampil di Beranda</span>
+                    <div class="inv-ticker-pills">
+                        <button type="button" class="inv-ticker-pill active" data-home-ticker="crypto">₿ Crypto</button>
+                        <button type="button" class="inv-ticker-pill" data-home-ticker="non_crypto">📈 Non-Crypto</button>
+                    </div>
+                </div>
             </header>
             <div class="page-body">
+                <div class="inv-cat-bar hidden" id="nonCryptoCatBar"></div>
                 <div class="crypto-top-bar">
                     <label class="search-wrap" style="flex:1;margin-bottom:0">
                         <svg class="ico"><use href="#i-search"/></svg>
-                        <input type="search" id="cryptoSearch" class="search" placeholder="Cari BTC, ETH, SOL, XRP, HYPE, PEPE..." aria-label="Cari koin crypto" />
+                        <input type="search" id="cryptoSearch" class="search" placeholder="Cari BTC, ETH, SOL, XRP, HYPE, PEPE..." aria-label="Cari instrumen investasi" />
                     </label>
                     <button class="btn btn-primary btn-sm" type="button" data-action="add-crypto"><svg class="ico"><use href="#i-plus"/></svg>Aset</button>
                 </div>
                 <div id="cryptoHoldingsList" class="crypto-list"></div>
                 <div class="block-head" style="margin-top:18px">
-                    <h2>Harga Pasar (IDR)</h2>
+                    <h2 id="cryptoMarketHeading">Harga Pasar (IDR)</h2>
                     <span class="card-sub" id="cryptoRateLabel"></span>
                 </div>
                 <div id="cryptoMarketList" class="crypto-list"></div>
