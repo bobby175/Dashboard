@@ -1,7 +1,7 @@
 {
-  "versionCode": 39,
-  "versionName": "3.9.13",
-  "apkUrl": "https://raw.githubusercontent.com/bobby175/FileApk/main/Catalyst/Catalyst-v3.9.13-release.apk",
-  "releaseNotes": "Update v3.9.13: Tambah Investasi Non-Crypto (Emas/Perak per gram, Saham IDX, IHSG, Saham AS/ETF, Reksa Dana, Obligasi/SBN, & Aset Kustom) satu layar dengan Crypto pada menu terpisah, plus pemilih tampilan ticker Beranda (Crypto atau Non-Crypto) di Android & Web.",
+  "versionCode": 40,
+  "versionName": "3.9.14",
+  "apkUrl": "https://raw.githubusercontent.com/bobby175/FileApk/main/Catalyst/Catalyst-v3.9.14-release.apk",
+  "releaseNotes": "Update v3.9.14: Tampilan & kolom input Investasi (Crypto & Non-Crypto) diperbarui lebih lembut dan fluid (header bertema Catalyst, bottom sheet membulat, input hero & chip cepat tanpa kotak kaku) di Android & Web.",
   "publishedAt": "2026-12-31"
 }

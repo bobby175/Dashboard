@@ -11,8 +11,8 @@
  */
 "use strict";
 
-const APP_VERSION = "3.9.13";
-const APK_FILENAME = "Catalyst-v3.9.13-release.apk";
+const APP_VERSION = "3.9.14";
+const APK_FILENAME = "Catalyst-v3.9.14-release.apk";
 const APK_SIZE_LABEL = "~37,5 MB";
 function apkDownloadUrl() {
   return (typeof window !== "undefined" && window.CATALYST_APK_URL && String(window.CATALYST_APK_URL).trim())
@@ -5874,82 +5874,248 @@ function openCryptoForm(item = null, presetCoinId = null) {
     symbol: seed ? seed.symbol : defaultItem.symbol,
     name: seed ? seed.name : defaultItem.name,
   };
+  let isCustomMode = false;
+  let customCat = "mf";
+  let inputByRupiah = false;
+
   const liveQuote = state.cryptoQuotes[f.coinId];
   const manualMap = loadNonCryptoManualPrices();
   const initBuy = seed && seed.avgBuyPriceIdr > 0 ? seed.avgBuyPriceIdr : (liveQuote ? liveQuote.priceIdr : 0);
   const initCurPrice = (liveQuote && liveQuote.priceIdr > 0) ? liveQuote.priceIdr : (Number(manualMap[f.coinId.toLowerCase()]) || initBuy);
-  const unitLbl = window.CatalystCatalog ? window.CatalystCatalog.unitOfAsset(f.coinId, f.symbol) : f.symbol;
+  const unitLbl = () => (window.CatalystCatalog ? window.CatalystCatalog.unitOfAsset(f.coinId, f.symbol) : f.symbol);
+
+  const customCats = [
+    { id: "mf", label: "Reksa Dana" },
+    { id: "bond", label: "Obligasi/SBN" },
+    { id: "gold", label: "Emas" },
+    { id: "idx", label: "Saham IDX" },
+    { id: "us", label: "Saham AS" },
+    { id: "nc", label: "Lainnya" },
+  ];
 
   const html = `
-    <form class="form" id="cryptoForm" novalidate>
-      <label class="field"><span class="field-label">${isNc ? "Pilih Instrumen Non-Crypto" : "Pilih Koin"}</span>
-        <select id="crCoin" ${isEdit ? "disabled" : ""}>
-          ${catalog.map((c) => `<option value="${esc(c.coinId)}" ${c.coinId === f.coinId ? "selected" : ""}>${esc(c.symbol)} — ${esc(c.name)}</option>`).join("")}
-          ${isNc && !isEdit ? `<option value="__custom__">+ Aset Non-Crypto Kustom (Reksa Dana / SBN / Saham Lain)</option>` : ""}
-        </select>
-      </label>
+    <form class="adj-form" id="cryptoForm" novalidate>
       ${isNc && !isEdit ? `
-      <div id="crCustomWrap" class="hidden" style="display:grid;gap:8px;padding:10px;border-radius:12px;background:var(--surface-2);border:1px solid var(--line)">
-        <label class="field"><span class="field-label">Kategori Aset</span>
-          <select id="crCustomCat">
-            <option value="mf">Reksa Dana</option>
-            <option value="bond">Obligasi / SBN</option>
-            <option value="gold">Emas / Logam Mulia</option>
-            <option value="idx">Saham IDX (live Yahoo .JK)</option>
-            <option value="us">Saham AS (live Yahoo)</option>
-            <option value="nc">Investasi Lainnya</option>
+      <div class="seg seg-full" id="crSourceSeg" role="tablist">
+        <button type="button" class="seg-btn active" data-cr-src="catalog">Pilih Katalog</button>
+        <button type="button" class="seg-btn" data-cr-src="custom">+ Aset Kustom</button>
+      </div>` : ""}
+
+      <div id="crCatalogWrap" class="inv-soft-field">
+        <div class="inv-soft-head"><span class="inv-soft-label">${isNc ? "Instrumen Non-Crypto" : "Koin Crypto"}</span></div>
+        <div class="inv-soft-input">
+          <select id="crCoin" ${isEdit ? "disabled" : ""}>
+            ${catalog.map((c) => `<option value="${esc(c.coinId)}" ${c.coinId === f.coinId ? "selected" : ""}>${esc(c.symbol)} — ${esc(c.name)}</option>`).join("")}
           </select>
-        </label>
-        <div class="row-2">
-          <label class="field"><span class="field-label">Nama Instrumen</span>
-            <input type="text" id="crCustomName" placeholder="Mis. Sucorinvest MMF" /></label>
-          <label class="field"><span class="field-label">Kode / Simbol</span>
-            <input type="text" id="crCustomSym" maxlength="8" placeholder="SMMF / BBTN" /></label>
+        </div>
+      </div>
+
+      ${isNc && !isEdit ? `
+      <div id="crCustomWrap" class="hidden" style="display:flex;flex-direction:column;gap:11px">
+        <div class="inv-chip-row" id="crCustomCatRow">
+          ${customCats.map((c) => `<button type="button" class="inv-soft-chip ${c.id === customCat ? "active" : ""}" data-cr-cat="${esc(c.id)}">${esc(c.label)}</button>`).join("")}
+        </div>
+        <div class="inv-soft-field">
+          <div class="inv-soft-head"><span class="inv-soft-label">Nama Instrumen</span></div>
+          <div class="inv-soft-input"><input type="text" id="crCustomName" placeholder="Mis. Sucorinvest Money Market" /></div>
+        </div>
+        <div class="inv-soft-field">
+          <div class="inv-soft-head"><span class="inv-soft-label">Kode / Simbol</span></div>
+          <div class="inv-soft-input"><input type="text" id="crCustomSym" maxlength="8" placeholder="SMMF / BBTN" /></div>
         </div>
       </div>` : ""}
-      <div class="row-2">
-        <label class="field"><span class="field-label" id="crQtyLabel">Jumlah (${esc(unitLbl)})</span>
-          <input type="number" step="any" min="0" id="crQty" value="${seed && seed.quantity > 0 ? seed.quantity : ""}" placeholder="${isNc ? "10" : "0.015"}" required /></label>
-        ${amountFieldHtml("crBuy", initBuy, "Harga Beli Rata2 (Rp)")}
+
+      <div class="seg seg-full" id="crInputModeSeg">
+        <button type="button" class="seg-btn active" data-cr-mode="qty">Jumlah (${esc(unitLbl())})</button>
+        <button type="button" class="seg-btn" data-cr-mode="rp">Nominal (Rp)</button>
       </div>
-      ${isNc ? amountFieldHtml("crCurPrice", initCurPrice, "Harga Pasar / NAV Saat Ini (Rp, opsional)") : ""}
-      <label class="field"><span class="field-label">Catatan (opsional)</span>
-        <input type="text" id="crNote" maxlength="120" value="${esc(seed ? seed.catatan : "")}" placeholder="${isNc ? "Mis. Bibit / Stockbit / Antam / Pluang" : "Mis. Indodax / Binance / Cold Wallet"}" /></label>
+
+      <div class="adj-hero-field">
+        <span class="adj-hero-label" id="crHeroLabel">Jumlah aset dimiliki</span>
+        <div class="amount-wrap adj-amount-wrap">
+          <span id="crHeroPrefix" class="hidden">Rp</span>
+          <input type="text" inputmode="decimal" id="crHeroInput" value="${seed && seed.quantity > 0 ? seed.quantity : ""}" placeholder="0" autocomplete="off" />
+          <span id="crHeroSuffix" class="inv-soft-suffix">${esc(unitLbl())}</span>
+          <button type="button" class="adj-clear-btn hidden" id="crHeroClear" aria-label="Hapus">×</button>
+        </div>
+      </div>
+
+      <div class="inv-chip-row hidden" id="crPresetRpRow">
+        ${[["100000", "100rb"], ["500000", "500rb"], ["1000000", "1jt"], ["5000000", "5jt"]].map(([v, l]) => `<button type="button" class="inv-soft-chip" data-cr-preset="${v}">${l}</button>`).join("")}
+      </div>
+
+      <div class="inv-est-pill hidden" id="crEstPill">
+        <span id="crEstLabel">Estimasi total</span>
+        <b id="crEstValue">Rp 0</b>
+      </div>
+
+      <div class="inv-soft-field">
+        <div class="inv-soft-head">
+          <span class="inv-soft-label" id="crBuyLabel">Harga beli rata-rata / ${esc(unitLbl())}</span>
+          <button type="button" class="inv-soft-link hidden" id="crUseMarketBtn">Pakai pasar</button>
+        </div>
+        <div class="inv-soft-input">
+          <span class="inv-soft-prefix">Rp</span>
+          <input type="text" inputmode="numeric" id="crBuy" value="${initBuy > 0 ? esc(formatAmountText(initBuy)) : ""}" placeholder="0" />
+        </div>
+      </div>
+
+      ${isNc ? `
+      <div class="inv-soft-field">
+        <div class="inv-soft-head"><span class="inv-soft-label">Harga pasar / NAV saat ini (opsional)</span></div>
+        <div class="inv-soft-input">
+          <span class="inv-soft-prefix">Rp</span>
+          <input type="text" inputmode="numeric" id="crCurPrice" value="${initCurPrice > 0 ? esc(formatAmountText(initCurPrice)) : ""}" placeholder="0" />
+        </div>
+      </div>` : ""}
+
+      <div class="inv-soft-field">
+        <div class="inv-soft-head"><span class="inv-soft-label">Catatan (opsional)</span></div>
+        <div class="inv-soft-input">
+          <input type="text" id="crNote" maxlength="120" value="${esc(seed ? seed.catatan : "")}" placeholder="${isNc ? "Mis. Bibit, Stockbit, Pegadaian" : "Mis. Indodax, Binance, Cold Wallet"}" />
+        </div>
+      </div>
+
       <div class="form-error" role="alert"></div>
       <div class="form-actions">
         ${isEdit ? `<button type="button" class="btn btn-danger-soft" id="crDel"><svg class="ico"><use href="#i-trash"/></svg>Hapus</button>` : ""}
-        <button type="submit" class="btn btn-primary" id="crSave">${isEdit ? "Simpan Perubahan" : (isNc ? "Simpan Non-Crypto 📈" : "Simpan Aset 🪙")}</button>
+        <button type="submit" class="btn btn-primary adj-submit-btn" id="crSave">${isEdit ? "Simpan Perubahan" : (isNc ? "Simpan Non-Crypto" : "Simpan Aset")}</button>
       </div>
     </form>`;
 
-  openSheet(isEdit ? `Edit ${f.symbol}` : (isNc ? "Tambah Investasi Non-Crypto 📈" : "Tambah Aset Crypto 🪙"), html, (body) => {
+  openSheet(isEdit ? `Edit ${f.symbol}` : (isNc ? "Tambah Investasi Non-Crypto" : "Tambah Aset Crypto"), html, (body) => {
     const form = body.querySelector("#cryptoForm");
-    const buyInput = body.querySelector("#crBuy");
-    const curInput = body.querySelector("#crCurPrice");
     const coinSel = body.querySelector("#crCoin");
+    const catalogWrap = body.querySelector("#crCatalogWrap");
     const customWrap = body.querySelector("#crCustomWrap");
-    const qtyLabel = body.querySelector("#crQtyLabel");
+    const heroInput = body.querySelector("#crHeroInput");
+    const heroPrefix = body.querySelector("#crHeroPrefix");
+    const heroSuffix = body.querySelector("#crHeroSuffix");
+    const heroLabel = body.querySelector("#crHeroLabel");
+    const heroClear = body.querySelector("#crHeroClear");
+    const presetRpRow = body.querySelector("#crPresetRpRow");
+    const estPill = body.querySelector("#crEstPill");
+    const estLabel = body.querySelector("#crEstLabel");
+    const estValue = body.querySelector("#crEstValue");
+    const buyInput = body.querySelector("#crBuy");
+    const buyLabel = body.querySelector("#crBuyLabel");
+    const useMarketBtn = body.querySelector("#crUseMarketBtn");
+    const curInput = body.querySelector("#crCurPrice");
+
     bindAmountInput(buyInput);
     if (curInput) bindAmountInput(curInput);
 
+    const parseQtyVal = (raw) => Number(String(raw || "").trim().replace(/\s+/g, "").replace(",", ".")) || 0;
+    const syncUnitUi = () => {
+      const u = isCustomMode ? "unit" : unitLbl();
+      const modeQtyBtn = body.querySelector('[data-cr-mode="qty"]');
+      if (modeQtyBtn) modeQtyBtn.textContent = `Jumlah (${u})`;
+      if (heroSuffix) heroSuffix.textContent = u;
+      if (buyLabel) buyLabel.textContent = `Harga beli rata-rata / ${u}`;
+      const mq = state.cryptoQuotes[f.coinId];
+      if (useMarketBtn) useMarketBtn.classList.toggle("hidden", !(mq && mq.priceIdr > 0 && !isCustomMode));
+    };
+
+    const updateEstimate = () => {
+      const raw = heroInput.value.trim();
+      heroClear.classList.toggle("hidden", !raw);
+      const buy = readAmount(buyInput);
+      const val = inputByRupiah ? readAmount(heroInput) : parseQtyVal(raw);
+      if (val > 0 && buy > 0) {
+        const u = isCustomMode ? "unit" : unitLbl();
+        estPill.classList.remove("hidden");
+        if (inputByRupiah) {
+          const estQty = val / buy;
+          estLabel.textContent = "Estimasi jumlah";
+          estValue.textContent = `${Number(estQty.toFixed(6))} ${u}`;
+        } else {
+          estLabel.textContent = "Estimasi total";
+          estValue.textContent = fmtRp(val * buy);
+        }
+      } else {
+        estPill.classList.add("hidden");
+      }
+    };
+
+    syncUnitUi();
+    updateEstimate();
+
+    heroInput.addEventListener("input", () => {
+      if (inputByRupiah) {
+        const digits = heroInput.value.replace(/[^\d]/g, "");
+        heroInput.value = digits ? formatAmountText(Number(digits)) : "";
+      }
+      updateEstimate();
+    });
+    buyInput.addEventListener("input", updateEstimate);
+    heroClear.addEventListener("click", () => {
+      heroInput.value = "";
+      updateEstimate();
+      heroInput.focus();
+    });
+
+    if (useMarketBtn) {
+      useMarketBtn.addEventListener("click", () => {
+        const q = state.cryptoQuotes[f.coinId];
+        if (q && q.priceIdr > 0) {
+          buyInput.value = formatAmountText(q.priceIdr);
+          updateEstimate();
+        }
+      });
+    }
+
+    body.querySelectorAll("[data-cr-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextRp = btn.dataset.crMode === "rp";
+        if (nextRp === inputByRupiah) return;
+        inputByRupiah = nextRp;
+        body.querySelectorAll("[data-cr-mode]").forEach((b) => b.classList.toggle("active", b === btn));
+        heroInput.value = "";
+        heroPrefix.classList.toggle("hidden", !inputByRupiah);
+        heroSuffix.classList.toggle("hidden", inputByRupiah);
+        presetRpRow.classList.toggle("hidden", !inputByRupiah);
+        heroLabel.textContent = inputByRupiah ? "Nominal total pembelian (Rp)" : "Jumlah aset dimiliki";
+        updateEstimate();
+      });
+    });
+
+    body.querySelectorAll("[data-cr-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        heroInput.value = formatAmountText(Number(btn.dataset.crPreset) || 0);
+        updateEstimate();
+      });
+    });
+
+    body.querySelectorAll("[data-cr-src]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        isCustomMode = btn.dataset.crSrc === "custom";
+        body.querySelectorAll("[data-cr-src]").forEach((b) => b.classList.toggle("active", b === btn));
+        if (catalogWrap) catalogWrap.classList.toggle("hidden", isCustomMode);
+        if (customWrap) customWrap.classList.toggle("hidden", !isCustomMode);
+        syncUnitUi();
+        updateEstimate();
+      });
+    });
+
+    body.querySelectorAll("[data-cr-cat]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        customCat = btn.dataset.crCat;
+        body.querySelectorAll("[data-cr-cat]").forEach((b) => b.classList.toggle("active", b === btn));
+      });
+    });
+
     if (coinSel && !isEdit) {
       coinSel.addEventListener("change", () => {
-        if (coinSel.value === "__custom__") {
-          if (customWrap) customWrap.classList.remove("hidden");
-          if (qtyLabel) qtyLabel.textContent = "Jumlah (unit)";
-          return;
-        }
-        if (customWrap) customWrap.classList.add("hidden");
         const meta = catalog.find((c) => c.coinId === coinSel.value);
         if (!meta) return;
         f.coinId = meta.coinId; f.symbol = meta.symbol; f.name = meta.name;
-        const u = window.CatalystCatalog ? window.CatalystCatalog.unitOfAsset(meta.coinId, meta.symbol) : meta.symbol;
-        if (qtyLabel) qtyLabel.textContent = `Jumlah (${u})`;
         const q = state.cryptoQuotes[meta.coinId];
         if (q && q.priceIdr > 0) {
           buyInput.value = formatAmountText(q.priceIdr);
           if (curInput) curInput.value = formatAmountText(q.priceIdr);
         }
+        syncUnitUi();
+        updateEstimate();
       });
     }
 
@@ -5970,27 +6136,25 @@ function openCryptoForm(item = null, presetCoinId = null) {
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       setFormError(form, "");
-      if (isNc && !isEdit && coinSel && coinSel.value === "__custom__") {
-        const cCat = (body.querySelector("#crCustomCat") || {}).value || "nc";
+      if (isNc && !isEdit && isCustomMode) {
         const cName = String((body.querySelector("#crCustomName") || {}).value || "").trim();
         const cSymRaw = String((body.querySelector("#crCustomSym") || {}).value || "").trim().toUpperCase().replace(/[^A-Z0-9._-]/g, "").slice(0, 8);
         if (!cName && !cSymRaw) return setFormError(form, "Isi nama atau kode instrumen terlebih dahulu.");
         const sym = cSymRaw || cName.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 5) || "ASET";
-        const slug = sym.toLowerCase();
-        f.coinId = `${cCat}:${slug}`;
+        f.coinId = `${customCat}:${sym.toLowerCase()}`;
         f.symbol = sym;
         f.name = cName || sym;
       }
-      const qty = Number(String(body.querySelector("#crQty").value || "").replace(",", "."));
       const buy = readAmount(buyInput);
       const curP = curInput ? readAmount(curInput) : 0;
-      if (!(qty > 0)) return setFormError(form, "Jumlah aset harus lebih dari 0.");
+      const qty = inputByRupiah ? (buy > 0 ? readAmount(heroInput) / buy : 0) : parseQtyVal(heroInput.value);
+      if (!(qty > 0)) return setFormError(form, inputByRupiah ? "Masukkan nominal & harga beli valid." : "Jumlah aset harus lebih dari 0.");
       const record = {
         id: f.id,
         coinId: f.coinId,
         symbol: f.symbol,
         name: f.name,
-        quantity: qty,
+        quantity: Number(qty.toFixed(8)),
         avgBuyPriceIdr: buy,
         catatan: body.querySelector("#crNote").value.trim(),
         alertHighIdr: item ? item.alertHighIdr : 0,
